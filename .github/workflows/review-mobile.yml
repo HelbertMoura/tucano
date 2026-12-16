@@ -1,0 +1,23 @@
+name: Combined iPhone review
+on:
+  push:
+    branches: [validation/mobile-review-ios]
+permissions:
+  contents: read
+jobs:
+  iphone:
+    runs-on: macos-26-intel
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: swift test
+        working-directory: mobile/ios/Core
+      - run: command -v xcodegen || brew install xcodegen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+      - run: |
+          xcodegen generate
+          xcodebuild -project Tucano.xcodeproj -scheme Tucano -destination 'generic/platform=iOS Simulator' -configuration Debug CODE_SIGNING_ALLOWED=NO -quiet build
+        working-directory: mobile/ios

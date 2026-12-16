@@ -6373,6 +6373,7 @@
         }
       }
     },
+    "Preto OLED": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "OLED black"}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "Preto OLED"}}}},
     "Escuro": {
       "localizations": {
         "en": {
@@ -7157,6 +7158,9 @@
         }
       }
     },
+    "Figurinhas da Tuca": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Tuca stickers"}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "Figurinhas da Tuca"}}}},
+    "Tuca de Natal": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Christmas Tuca"}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "Tuca de Natal"}}}},
+    "Não consegui abrir a figurinha.": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Couldn’t open this sticker."}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "Não consegui abrir a figurinha."}}}},
     "Fotos": {
       "localizations": {
         "en": {
@@ -7312,6 +7316,7 @@
         }
       }
     },
+    "Decoração de Natal": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Christmas decorations"}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "Decoração de Natal"}}}},
     "Idioma do Tucano": {
       "localizations": {
         "en": {
