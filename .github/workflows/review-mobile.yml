@@ -1,23 +1,27 @@
-name: Combined iPhone review
+name: Verify mobile simulator and launcher icons
 on:
   push:
     branches: [validation/mobile-review-ios]
 permissions:
   contents: read
 jobs:
-  iphone:
+  simulator:
     runs-on: macos-26-intel
-    timeout-minutes: 25
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - run: swift test
-        working-directory: mobile/ios/Core
-      - run: command -v xcodegen || brew install xcodegen
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: 1
-      - run: |
+      - name: Install pinned XcodeGen
+        run: |
+          curl -fsSL https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o tool.zip
+          echo '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  tool.zip' | shasum -a 256 -c -
+          unzip -q tool.zip
+          echo "$PWD/xcodegen/bin" >> "$GITHUB_PATH"
+      - name: Build for iPhone
+        run: |
           xcodegen generate
-          xcodebuild -project Tucano.xcodeproj -scheme Tucano -destination 'generic/platform=iOS Simulator' -configuration Debug CODE_SIGNING_ALLOWED=NO -quiet build
+          xcodebuild -project Tucano.xcodeproj -scheme Tucano -destination 'generic/platform=iOS Simulator' -configuration Debug -derivedDataPath "$RUNNER_TEMP/BuildDM" CODE_SIGNING_ALLOWED=NO -quiet build
         working-directory: mobile/ios
+      - name: Verify compiled alternate
+        run: plutil -extract CFBundleIcons.CFBundleAlternateIcons.Christmas xml1 -o - "$RUNNER_TEMP/BuildDM/Build/Products/Debug-iphonesimulator/Tucano.app/Info.plist"
