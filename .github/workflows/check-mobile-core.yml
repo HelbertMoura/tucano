@@ -1,0 +1,17 @@
+name: Mobile Core independent check
+on:
+  push:
+    branches: [validation/mobile-apple-889-890]
+permissions:
+  contents: read
+jobs:
+  core:
+    runs-on: macos-26-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD:mobile/ios/Core)" = 074eb676935380afb02c33b03169e3153632b7a6
+      - run: swift test
+        working-directory: mobile/ios/Core
