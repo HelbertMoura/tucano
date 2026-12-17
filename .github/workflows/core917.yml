@@ -1,0 +1,20 @@
+name: Verify presentation Core at 8e6a8f2
+on:
+  push:
+    branches: [validation/iphone-core-917]
+permissions:
+  contents: read
+jobs:
+  ios-core:
+    runs-on: macos-26-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: 8e6a8f2a9701de5169b808802988e38cfd6d9618
+      - name: Test iPhone Core
+        working-directory: mobile/ios/Core
+        run: |
+          git rev-parse HEAD
+          swift test --jobs 3
