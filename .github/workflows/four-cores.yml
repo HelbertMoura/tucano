@@ -1,0 +1,55 @@
+name: Verify four mobile Core revisions
+on:
+  push:
+    branches: [validation/iphone-core-four]
+permissions:
+  contents: read
+jobs:
+  core:
+    runs-on: macos-26-intel
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: a9eff06c3dd724850d461ff615b7eb380eeab035
+          path: pr892
+      - name: Test PR 892
+        if: always()
+        working-directory: pr892/mobile/ios/Core
+        run: |
+          test "$(git rev-parse HEAD)" = "a9eff06c3dd724850d461ff615b7eb380eeab035"
+          swift test --jobs 3
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: e8b7741d0a2e0adb5e7b01bc94d670d8b00ca627
+          path: pr893
+      - name: Test PR 893
+        if: always()
+        working-directory: pr893/mobile/ios/Core
+        run: |
+          test "$(git rev-parse HEAD)" = "e8b7741d0a2e0adb5e7b01bc94d670d8b00ca627"
+          swift test --jobs 3
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: 93dc16cc4a06fab3a13239894cea7e6d86ac464f
+          path: pr905
+      - name: Test PR 905
+        if: always()
+        working-directory: pr905/mobile/ios/Core
+        run: |
+          test "$(git rev-parse HEAD)" = "93dc16cc4a06fab3a13239894cea7e6d86ac464f"
+          swift test --jobs 3
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: 100f4b90380fb154db3c2c574b77c5a6b1ec40fd
+          path: pr906
+      - name: Test PR 906
+        if: always()
+        working-directory: pr906/mobile/ios/Core
+        run: |
+          test "$(git rev-parse HEAD)" = "100f4b90380fb154db3c2c574b77c5a6b1ec40fd"
+          swift test --jobs 3
