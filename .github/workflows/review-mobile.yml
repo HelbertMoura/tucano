@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        branch: [feat/mobile-quick-widget, feat/mobile-incoming-share]
+        branch: [feat/mobile-incoming-share]
     runs-on: macos-26-intel
     timeout-minutes: 15
     steps:
