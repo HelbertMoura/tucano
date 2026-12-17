@@ -1,0 +1,35 @@
+name: Verify alternate icon compilation
+on:
+  push:
+    branches: [validation/tuca-729]
+permissions:
+  contents: read
+jobs:
+  simulator:
+    runs-on: macos-26-intel
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install pinned XcodeGen
+        run: |
+          curl -fsSL https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o tool.zip
+          echo '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  tool.zip' | shasum -a 256 -c -
+          unzip -q tool.zip
+          echo "$PWD/xcodegen/bin" >> "$GITHUB_PATH"
+      - name: Generate, compile and inspect
+        working-directory: mobile/ios
+        run: |
+          xcodegen generate
+          du -sh Tucano/Assets.xcassets
+          test "$(find Tucano/Assets.xcassets -name 'Tuca*.appiconset' | wc -l | tr -d ' ')" = 729
+          xcodebuild -project Tucano.xcodeproj -scheme Tucano -destination 'generic/platform=iOS Simulator' -configuration Debug -derivedDataPath "$RUNNER_TEMP/BuildDM" CODE_SIGNING_ALLOWED=NO -quiet build
+          cd "$RUNNER_TEMP/BuildDM/Build/Products/Debug-iphonesimulator/Tucano.app"
+          du -sh . Assets.car
+          python3 - <<'PY'
+          import plistlib
+          icons=plistlib.load(open('Info.plist','rb'))['CFBundleIcons']['CFBundleAlternateIcons']
+          print(len(icons))
+          assert all(f'Tuca{i}{j}{k}' in icons for i in range(9) for j in range(9) for k in range(9))
+          PY
