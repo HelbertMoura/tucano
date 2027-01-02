@@ -202,7 +202,7 @@ Result `{}`, then the program exits.
 - `{"event": "ready", "version": "…"}`: once, when the program starts.
 - `{"event": "trigger"}`: the shortcut was pressed. The app opens the bar about the window in front
   (or closes it, when it is open).
-- `{"event": "press", "x": …, "y": …}` and `{"event": "release", "x": …, "y": …}`: the left button went
-  down while pointing was on, and came up (macOS).
+- `{"event": "press", "x": …, "y": …}`, `{"event": "drag", "x": …, "y": …}` and `{"event": "release", "x": …,
+  "y": …}`: the left button went down while pointing was on, moved (at most every 4 ms) and came up (macOS).
 - `{"event": "error", "message": "…"}`: the shortcut stopped working (the event tap was turned off
   and could not be turned back on, the portal session closed).

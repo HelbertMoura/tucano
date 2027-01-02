@@ -63,7 +63,7 @@ export class ScreenAsk {
   private settle: NodeJS.Timeout | undefined
   private target: { box: Rect; at: { x: number; y: number }; area?: boolean } | undefined // what was clicked, and where; or the area drawn
   private onOwn = false // the pointer is over Tucano's own window
-  private press: { from: { x: number; y: number }; drawing: boolean; follow: NodeJS.Timeout } | undefined // the button is down
+  private press: { from: { x: number; y: number }; drawing: boolean; follow?: NodeJS.Timeout } | undefined // the button is down
   private ring: NodeJS.Timeout | undefined
   private place: Place = { x: 0, y: 0, grows: 'up', max: 400, stand: 20 }
   private area: Rect = { x: 0, y: 0, w: 0, h: 0 }
@@ -93,6 +93,7 @@ export class ScreenAsk {
       if (e.event === 'ready') void this.begin()
       else if (e.event === 'trigger') void this.trigger()
       else if (e.event === 'press') this.pressed(this.toDipPoint(e))
+      else if (e.event === 'drag') this.drawArea(this.toDipPoint(e))
       else if (e.event === 'release') this.released(this.toDipPoint(e))
       else if (e.event === 'error') {
         this.error = e.message
@@ -362,7 +363,8 @@ export class ScreenAsk {
     if (!this.pointing || !this.barVisible() || this.overOurs(from)) return
     // On Tucano itself: the person is going back to it (on a Mac the click gets there by itself).
     if (this.onOwn && this.takesClicks()) return this.hideBar()
-    this.press = { from, drawing: false, follow: setInterval(() => this.drawArea(screen.getCursorScreenPoint()), 16) }
+    // On a Mac the program says where the pointer goes: with the click taken, the system doesn't.
+    this.press = { from, drawing: false, ...(!this.takesClicks() ? {} : { follow: setInterval(() => this.drawArea(screen.getCursorScreenPoint()), 16) }) }
   }
 
   private drawArea(to: { x: number; y: number }): void {
@@ -1145,7 +1147,7 @@ html,body{margin:0;height:100%;background:transparent;overflow:hidden}
 .takes{cursor:crosshair}
 .takes body{background:rgba(20,12,22,.01)}
 #light{position:fixed;left:0;top:0;border-radius:10px;opacity:0;will-change:transform;box-shadow:0 0 0 1.5px rgba(255,250,240,.55),0 0 0 9999px rgba(20,12,22,.42);transition:opacity .18s}
-#light.area{border-radius:3px;transition:none}
+#light.area{border-radius:3px;transition:none;box-shadow:0 0 0 2px #fffaf0,0 0 0 3px rgba(20,12,22,.55),0 0 0 9999px rgba(20,12,22,.42)}
 #light.ring{box-shadow:0 0 0 2px var(--c)}
 </style></head><body><div id="light"></div><script>
 const el=document.getElementById('light')

@@ -52,6 +52,7 @@ final class Hotkey {
   var source: CFRunLoopSource?
   var spaceDown = false // the shortcut's Space is down: its repeats and its release are taken too
   var pointing = false // a left click becomes a pick
+  var lastDrag: CGEventTimestamp = 0
   var swallowUp = false // a press was taken: its release (and drags) too
 
   static let space: Int64 = 49
@@ -124,7 +125,14 @@ final class Hotkey {
       }
       return Unmanaged.passUnretained(event)
     case .leftMouseDragged:
-      return swallowUp ? nil : Unmanaged.passUnretained(event)
+      guard swallowUp else { return Unmanaged.passUnretained(event) }
+      // Taken, the move never gets to the app's own idea of where the pointer is: it is told here.
+      if event.timestamp - lastDrag >= 4_000_000 {
+        lastDrag = event.timestamp
+        let p = event.location
+        emit("drag", ["x": Int(p.x.rounded()), "y": Int(p.y.rounded())])
+      }
+      return nil
     default:
       return Unmanaged.passUnretained(event)
     }
