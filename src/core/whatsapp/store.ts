@@ -102,6 +102,9 @@ export class WhatsAppStore {
         DROP TABLE IF EXISTS auth;
         CREATE TABLE IF NOT EXISTS events (number_id TEXT NOT NULL, kind TEXT NOT NULL, at INTEGER NOT NULL);
         CREATE INDEX IF NOT EXISTS events_by_number ON events (number_id, kind, at);
+        -- The calls agents were on, for the day's limits. What was said is in the agent's conversation, not here.
+        CREATE TABLE IF NOT EXISTS calls (id TEXT PRIMARY KEY, number_id TEXT NOT NULL, chat TEXT NOT NULL, agent_id TEXT NOT NULL, out INTEGER NOT NULL, at INTEGER NOT NULL, seconds INTEGER NOT NULL);
+        CREATE INDEX IF NOT EXISTS calls_by_number ON calls (number_id, at);
       `)
       // A database made by an earlier build lacks the columns added since: each is added once, here.
       const have = (table: string): Set<string> => new Set(this.all(`PRAGMA table_info(${table})`).map((r) => text(r['name'])))
@@ -198,7 +201,7 @@ export class WhatsAppStore {
     this.db.exec('BEGIN')
     try {
       const files = this.all('SELECT file FROM messages WHERE number_id = ? AND file IS NOT NULL', id).map((r) => text(r['file']))
-      for (const table of ['chats', 'access', 'messages', 'events']) this.run(`DELETE FROM ${table} WHERE number_id = ?`, id)
+      for (const table of ['chats', 'access', 'messages', 'events', 'calls']) this.run(`DELETE FROM ${table} WHERE number_id = ?`, id)
       this.run('DELETE FROM numbers WHERE id = ?', id)
       this.db.exec('COMMIT')
       return files
@@ -470,6 +473,20 @@ export class WhatsAppStore {
 
   reactionsToday(numberId: string, since: number): number {
     return this.eventsToday(numberId, 'reaction', since)
+  }
+
+  // ---------- calls ----------
+
+  addCall(numberId: string, c: { id: string; chat: string; agentId: string; out: boolean; at: number; seconds: number }): void {
+    this.run('INSERT OR REPLACE INTO calls (id, number_id, chat, agent_id, out, at, seconds) VALUES (?, ?, ?, ?, ?, ?, ?)', c.id, numberId, c.chat, c.agentId, c.out ? 1 : 0, c.at, c.seconds)
+  }
+
+  callSecondsToday(numberId: string, since: number): number {
+    return num(this.one('SELECT SUM(seconds) AS n FROM calls WHERE number_id = ? AND at >= ?', numberId, since)?.['n']) ?? 0
+  }
+
+  callsOutToday(numberId: string, since: number): number {
+    return num(this.one('SELECT COUNT(*) AS n FROM calls WHERE number_id = ? AND out = 1 AND at >= ?', numberId, since)?.['n']) ?? 0
   }
 
   // The last message a person wrote from the phone in each conversation of a number (not an agent's, not a

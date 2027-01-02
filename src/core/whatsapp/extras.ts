@@ -9,6 +9,7 @@ import { L } from '../../shared/lang'
 import { UserError } from '../../shared/errors'
 import { MAX_IMAGE_BYTES } from '../../shared/types'
 import { MAX_WIKI_FILE } from '../../shared/rpc-shapes'
+import { SAY_MAX } from '../../shared/speech'
 import { accessFor, dayStart, EDIT_WINDOW_MS, MAX_TEXT, MEDIA_OUT_MAX, REACTIONS_PER_DAY, windowOpen, type WhatsAppAccess, type WhatsAppChat, type WhatsAppMessage } from '../../shared/whatsapp'
 import { extractAttachment } from '../wiki-extract'
 import type { Hold, Host, Scope, ToolOutcome } from './agent'
@@ -20,6 +21,7 @@ import { chatKey, neverSends, pick, REACTION_PREFIX, refusalText, str, type Poll
 import { placeholder } from './wire'
 
 const DOCUMENT_CHARS = 40_000
+const VOICE_MIME = 'audio/ogg; codecs=opus' // what WhatsApp's own recordings are
 const CAPTION_MAX = 1_024 // WhatsApp's own limit for a file's caption
 // The edit window, a minute shorter: the time kept for a sent message is taken after the send, so ours would end a little after WhatsApp's.
 const EDIT_LIMIT_MS = EDIT_WINDOW_MS - 60_000
@@ -76,6 +78,7 @@ export interface Spec {
   file?: { id: string; name: string; path: string }
   poll?: Poll
   template?: TemplatePick
+  audio?: boolean // the text is said, in the agent's voice, and goes as an audio message
 }
 
 // The same, checked and made ready: the message answered, the file read for size and type.
@@ -86,6 +89,7 @@ export interface Plan {
   file?: { id: string; name: string; path: string; size: number; mime: string; kind: 'image' | 'audio' | 'document' | 'video' }
   poll?: Poll
   template?: TemplatePick
+  audio?: boolean // said when it goes, never before: an audio nobody approved costs nothing
 }
 
 const cloudOnly = (): UserError => new UserError(L('core.whatsapp.extras.onMetasOfficialApiAMessage'))
@@ -405,6 +409,10 @@ export class Extras {
       if (n.kind !== 'cloud') throw new UserError(L('core.whatsapp.extras.templatesOnlyExistOnNumbers'))
       return { text: spec.template.text, judged: spec.template.text, template: spec.template }
     }
+    if (spec.audio) {
+      if (spec.file || spec.poll) throw new UserError(L('core.whatsapp.extras.sendOneThingAtATimeFileOrPoll'))
+      if (spec.text.length > SAY_MAX) throw new UserError(L('core.whatsapp.extras.tooLongToSay', { max: SAY_MAX }))
+    }
     if (spec.poll && spec.text.trim()) throw new UserError(L('core.whatsapp.extras.withPollTheQuestionGoes'))
 
     let file: Plan['file']
@@ -429,11 +437,13 @@ export class Extras {
       if (!reply || reply.deleted) throw new UserError(L('core.whatsapp.extras.iCouldntFindTheMessageTo', { name: target.name }))
     }
 
-    return { text: spec.text, judged: file ? spec.text || file.name : spec.poll ? spec.poll.question : spec.text, ...(reply ? { reply } : {}), ...(file ? { file } : {}), ...(spec.poll ? { poll: spec.poll } : {}) }
+    return { text: spec.text, judged: file ? spec.text || file.name : spec.poll ? spec.poll.question : spec.text, ...(reply ? { reply } : {}), ...(file ? { file } : {}), ...(spec.poll ? { poll: spec.poll } : {}), ...(spec.audio ? { audio: true } : {}) }
   }
 
   // The message as the link takes it. The program reads the file itself, when it goes.
-  outgoing(plan: Plan): Outgoing {
+  // `said`: the audio made of its text, which goes in the text's place.
+  outgoing(plan: Plan, said?: { path: string; seconds: number }): Outgoing {
+    if (said) return { ...this.outgoing({ ...plan, text: '' }), file: { path: said.path, mime: VOICE_MIME, name: 'audio.ogg', kind: 'audio', seconds: said.seconds } }
     return {
       ...(plan.text.trim() && !plan.template ? { text: plan.text } : {}),
       ...(plan.reply ? { quoted: { id: plan.reply.id, fromMe: plan.reply.fromMe, ...(plan.reply.author ? { author: plan.reply.author.id } : {}), text: plan.reply.text } } : {}),
@@ -447,6 +457,7 @@ export class Extras {
 // How a sent message is written down, and what the window and the agent read back about it later.
 export function describePlan(plan: Plan): Pick<StoredMessage, 'text' | 'media' | 'fileName' | 'mime' | 'size'> {
   if (plan.file) return { text: `${placeholder(plan.file.kind)} ${plan.text.trim() || plan.file.name}`, media: plan.file.kind, fileName: plan.file.name, mime: plan.file.mime, size: plan.file.size }
+  if (plan.audio) return { text: `${placeholder('audio')} "${plan.text.trim()}"`, media: 'audio', mime: VOICE_MIME }
   if (plan.poll) return { text: `${placeholder('poll')} ${plan.poll.question} — ${plan.poll.options.join(' / ')}` }
   return { text: plan.text }
 }

@@ -19,7 +19,7 @@ import { errorFor, errorKind, UserError } from '../shared/errors'
 import type { Api, CoreEvent, Method, Params, Request, Wire } from '../shared/rpc'
 import { limitError, paramsError } from '../shared/rpc-shapes'
 import { screenApproval } from '../shared/screen-approval'
-import { ACCOUNT_ENGINES, ENGINE_IDS, CONNECT_ACCOUNT, accountsOn, claudeWindows, type CodexQuota, EXECUTION_DAYS, EXECUTION_MAX_DAYS, applyOrder, proposalsOf, type AgentChanges, type AgentDraft, type LentFolder, type Conversation, inChannel, pairName, type Proposal, type ProposalsResult, type UndoInfo, channelName, ENGINES, inQuietHours, modelInfo, personScope, rememberModels, scopePerson, serviceAsked, usable, type Account, type Agent, type BrowserReply, type BrowserSession, type BrowserSessions, type Message, type Step, type EngineId, type EngineStatus, type Person, type NodeInfo, type Routine, routineCap, type ImageUpload, type ScreenContext, type Settings, type Task, type TracesView, isTeam, skillAgentsFor, lastFollower, lastFollowerError, MAX_TASK_TITLE, MAX_TASK_NOTES, type WikiChange, type WikiSource } from '../shared/types'
+import { wikiAccess, ACCOUNT_ENGINES, ENGINE_IDS, CONNECT_ACCOUNT, accountsOn, claudeWindows, type CodexQuota, EXECUTION_DAYS, EXECUTION_MAX_DAYS, applyOrder, proposalsOf, type AgentChanges, type AgentDraft, type LentFolder, type Conversation, inChannel, pairName, type Proposal, type ProposalsResult, type UndoInfo, channelName, ENGINES, inQuietHours, modelInfo, personScope, rememberModels, scopePerson, serviceAsked, usable, type Account, type Agent, type BrowserReply, type BrowserSession, type BrowserSessions, type Message, type Step, type EngineId, type EngineStatus, type Person, type NodeInfo, type Routine, routineCap, type ImageUpload, type ScreenContext, type Settings, type Task, type TracesView, isTeam, skillAgentsFor, lastFollower, lastFollowerError, MAX_TASK_TITLE, MAX_TASK_NOTES, type WikiChange, type WikiSource } from '../shared/types'
 import { agentOwner, channelEditError, shareComputer as shareComputerFor, cleanName, dmOwner, hashSecret, Hub, MAX_NAME, mayEditChannel, nameLongError, nameTakenError, People, personHandles, routineDetail, stripInvisible, type Purged, type ServerView } from './people'
 import { restricted } from '../shared/access'
 import { mayDeleteMessage, mayEditMessage } from '../shared/message-rights'
@@ -97,6 +97,10 @@ import { hermesPreview, hermesRoot, hermesTeam, readHermes } from './hermes-impo
 import { extractZip, zipFromBuffer, zipFromFile } from './zip'
 import { Telegram } from './telegram'
 import { chatKey, lineOf, shortId, WhatsApp, type Inbound } from './whatsapp'
+import { callAsText, callTools } from './whatsapp/calls'
+import { Speech } from './speech'
+import { callLength } from '../shared/calls'
+import { cleanVoice } from '../shared/speech'
 import type { WhatsAppMessage } from '../shared/whatsapp'
 import { mainCipher, plainCipher, Secrets } from './secrets'
 import { Vault } from './vault'
@@ -1970,9 +1974,11 @@ const wakeAgent = (agentId: string, inbound: Inbound): void => {
   const linesOf = (ms: readonly WhatsAppMessage[]): string => ms.map((m) => safe(lineOf(m, chat.name, hm(m.at)))).join('\n')
   // From a group: its latest messages, with the ones that are for the agent named apart.
   const recent = inbound.recent ? [...inbound.recent.filter((r) => !messages.some((m) => m.id === r.id)), ...messages].sort((a, b) => a.at - b.at) : []
-  const task = inbound.recent
+  // Who sends audio gets audio back, from an agent with a voice.
+  const aloud = last.media === 'audio' && whatsapp.speaks(agentId) ? `\n\n${L('core.index.answerAloud')}` : ''
+  const task = (inbound.recent
     ? L('core.index.messagesInAWhatsappGroup', { number: safe(inbound.numberName), numberId: inbound.numberId, group: safe(chat.name), id: chat.id, lines: linesOf(recent), forYou: messages.map((m) => `#${shortId(m.id)}`).join(', '), send: inbound.send })
-    : L('core.index.messagesArrivedOnWhatsapp', { safe: safe(inbound.numberName), numberId: inbound.numberId, safe2: safe(chat.name), id: chat.id, lines: linesOf(messages), send: inbound.send })
+    : L('core.index.messagesArrivedOnWhatsapp', { safe: safe(inbound.numberName), numberId: inbound.numberId, safe2: safe(chat.name), id: chat.id, lines: linesOf(messages), send: inbound.send })) + aloud
   void runner.runInbound(agent, conv, note, task, chatKey(inbound.numberId, chat.id), `WhatsApp · ${inbound.numberName} · ${chat.name}`).catch((e: unknown) => console.error('[whatsapp]', e))
 }
 
@@ -1981,8 +1987,57 @@ let transcribing: Promise<unknown> = Promise.resolve()
 
 // The team's WhatsApp numbers, in every workspace: each keeps its own (whatsapp.db, the links' sessions and the
 // keys in its own data folder and secrets). With the test engines nothing links on its own (start is skipped).
+// Voices for the agents (ElevenLabs, with the team's own key): audio messages and calls on WhatsApp.
+const speech = new Speech({ secrets, tools: callTools, changed: () => emit({ type: 'speech' }) })
+
+// Where a WhatsApp conversation of an agent's is read: a thread of its own in its DM with the owner.
+const callSpot = (agentId: string): { agent: Agent; conv: Conversation } | undefined => {
+  const agent = db.agent(agentId)
+  const conv = agent && !agent.archived ? db.conversation(dmWith(agentId, db.ownerId())) : undefined
+  return agent && conv ? { agent, conv } : undefined
+}
+const callTitle = (at: { numberName: string; chat: { name: string } }): string => `WhatsApp · ${at.numberName} · ${at.chat.name}`
+
 const whatsapp = new WhatsApp({
   dir: dataDir,
+  speech,
+  callers: () => db.agents().map((a) => ({ id: a.id, name: a.name, role: a.role, instructions: a.instructions, ...(a.voice ? { voice: a.voice } : {}), ...(a.archived ? { archived: true } : {}) })),
+  team: () => settings().workspaceLabel?.trim() || settings().workspaceName,
+  // The wiki during a call: the pages every agent reads for anyone. What is held for one person is said to no one on a phone.
+  lookUp: (agentId, query) => {
+    const agent = db.agent(agentId)
+    if (!agent || agent.archived || wikiAccess(agent) === 'none' || !query) return undefined
+    const shown = wiki.view(wiki.heldTitles())
+    const hits = shown.search(query, 3)
+    return hits.flatMap((h) => shown.page(h.title) ?? []).map((p) => `# ${p.title}\n${p.body}`).join('\n\n')
+  },
+  call: {
+    show: (at, card) => {
+      const spot = callSpot(card.agentId)
+      if (!spot) return
+      const text = card.state === 'calling' ? L('core.index.callingWho', { who: at.chat.name }) : card.state === 'live' ? L('core.index.onACallWith', { who: at.chat.name }) : card.state === 'unanswered' ? L('core.index.callUnanswered', { who: at.chat.name }) : card.state === 'failed' ? L('core.index.callFailed', { who: at.chat.name, error: card.error ?? '' }) : L('core.index.callWith', { who: at.chat.name, length: callLength(card.seconds ?? 0) })
+      runner.callLine(spot.conv, chatKey(at.numberId, at.chat.id), callTitle(at), text, card)
+    },
+    after: (at, card) => {
+      const spot = callSpot(card.agentId)
+      if (!spot) return
+      const safe = (t: string): string => t.replace(/<\/(call|whatsapp)/gi, '<\u200b/$1')
+      const task = L('core.index.callEnded', {
+        number: safe(at.numberName),
+        numberId: at.numberId,
+        who: safe(at.chat.name),
+        id: at.chat.id,
+        out: card.direction === 'out',
+        state: card.state,
+        length: callLength(card.seconds ?? 0),
+        error: card.error ?? '',
+        said: safe(callAsText(card, spot.agent.name)),
+        hasNotes: card.notes.length > 0,
+        notes: safe(card.notes.map((n) => `- ${n}`).join('\n'))
+      })
+      void runner.runInbound(spot.agent, spot.conv, '', task, chatKey(at.numberId, at.chat.id), callTitle(at)).catch((e: unknown) => console.error('[whatsapp]', e))
+    }
+  },
   agents: () => db.agents().map((a) => ({ id: a.id, name: a.name, ...(a.archived ? { archived: true } : {}) })),
   changed: () => emit({ type: 'whatsapp' }),
   artifact: (id) => {
@@ -2231,7 +2286,10 @@ void ready.then(async () => {
     // a server that doesn't know its token, never this workspace's data.
     hooks.listen(runtimePorts.webhook, '127.0.0.1')
     void telegram?.start()
-    void whatsapp.start().catch((e: unknown) => console.error('[whatsapp]', e))
+    void speech
+      .open()
+      .then(() => whatsapp.start())
+      .catch((e: unknown) => console.error('[whatsapp]', e))
   }
   // The addresses from outside its people turned on: each one's line to the relay (none: nothing to do).
   void outsideHooks.sync()
@@ -3683,6 +3741,10 @@ const api: Handlers = {
     // An app from before the choice existed doesn't send it: the stored one stays.
     clean.workplace ??= before?.workplace
     if (!isWorkplace(clean.workplace)) delete clean.workplace
+    // So is its voice, which null takes away.
+    const voice = (clean as { voice?: unknown }).voice === undefined ? before?.voice : cleanVoice(clean.voice)
+    if (voice) clean.voice = voice
+    else delete clean.voice
     if (clean.skillsAuto !== true) delete clean.skillsAuto // its skills wait for a yes unless turned on
     // Whom it answers to (src/shared/org.ts): another agent that isn't itself, below it, archived or the Tuca. Anything else: no one.
     // One that already answered to the same agent keeps doing so: only a change is checked.
@@ -4329,6 +4391,44 @@ const api: Handlers = {
     const updated = await whatsapp.replaceKeys(id, { token, appSecret })
     record(ctx, 'whatsapp.updated', id, { name: updated.name, keys: true })
     return updated
+  },
+  // The team's voice service (admins only).
+  speechState: (_, ctx) => {
+    must(ctx.person, { kind: 'admin' })
+    return speech.state()
+  },
+  speechConnect: async ({ key }, ctx) => {
+    must(ctx.person, { kind: 'admin' })
+    const state = await speech.connect(key)
+    record(ctx, 'speech.connected')
+    return state
+  },
+  speechDisconnect: async (_, ctx) => {
+    must(ctx.person, { kind: 'admin' })
+    await speech.disconnect()
+    record(ctx, 'speech.disconnected')
+  },
+  speechModel: async ({ model }, ctx) => {
+    must(ctx.person, { kind: 'admin' })
+    const state = await speech.setModel(model)
+    record(ctx, 'speech.model', undefined, { model: state.model })
+    return state
+  },
+  speechVoices: ({ q }, ctx) => {
+    must(ctx.person, { kind: 'admin' })
+    return speech.voices(q)
+  },
+  speechLibrary: (p, ctx) => {
+    must(ctx.person, { kind: 'admin' })
+    return speech.library(p)
+  },
+  speechTake: ({ id }, ctx) => {
+    must(ctx.person, { kind: 'admin' })
+    return speech.take(id)
+  },
+  speechSample: ({ id }, ctx) => {
+    must(ctx.person, { kind: 'admin' })
+    return speech.sample(id)
   },
   exportTeam: (_, ctx) => exportTeam(db, ctx.person.id),
   importTeam: ({ text }, ctx) => {

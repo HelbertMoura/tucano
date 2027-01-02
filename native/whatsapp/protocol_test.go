@@ -171,6 +171,9 @@ func TestFileMessage(t *testing.T) {
 	if !m.GetAudioMessage().GetPTT() || m.GetAudioMessage().GetMimetype() != "audio/ogg; codecs=opus" {
 		t.Fatalf("an ogg audio goes as a voice note: %+v", m.GetAudioMessage())
 	}
+	if m := fileMessage(fileParams{Kind: "audio", Mime: "audio/ogg", Seconds: 7}, up, nil); m.GetAudioMessage().GetSeconds() != 7 {
+		t.Fatalf("its length is shown: %+v", m.GetAudioMessage())
+	}
 	no := false
 	if m := fileMessage(fileParams{Kind: "audio", Mime: "audio/ogg", Voice: &no}, up, nil); m.GetAudioMessage().GetPTT() || m.GetAudioMessage().GetMimetype() != "audio/ogg" {
 		t.Fatal("voice false keeps it a plain audio")

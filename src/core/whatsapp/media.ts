@@ -221,16 +221,41 @@ function fixWavHeader(wav: Buffer): Buffer {
   return wav
 }
 
-// 16 kHz mono PCM16 WAV (what dictation takes) from any audio, through the ffmpeg found on PATH.
+// 16 kHz mono PCM16 WAV (what dictation takes) from any audio, through the ffmpeg found on PATH. Output is capped at 15 minutes.
 // undefined when ffmpeg is not installed, the audio can't be read or it takes too long.
-export function toWav(data: Buffer): Promise<Buffer | undefined> {
-  return new Promise((resolveWav) => {
+export async function toWav(data: Buffer): Promise<Buffer | undefined> {
+  const wav = await convert(data, ['-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', '-t', '900', '-f', 'wav'])
+  return wav && wav.length > 44 ? fixWavHeader(wav) : undefined
+}
+
+const isOgg = (data: Buffer): boolean => data.toString('latin1', 0, 4) === 'OggS'
+
+// Audio as WhatsApp's own recordings are made: Opus in Ogg. The voice service already hands it over so; anything
+// else goes through ffmpeg.
+export async function asVoiceNote(data: Buffer): Promise<Buffer> {
+  const ogg = isOgg(data) ? data : await convert(data, ['-ac', '1', '-c:a', 'libopus', '-b:a', '48k', '-f', 'ogg'])
+  if (!ogg || !isOgg(ogg)) throw new UserError(L('core.whatsapp.media.couldntMakeTheAudio'))
+  return ogg
+}
+
+// How long an Ogg Opus file is: its last page says how many samples (of 48 kHz) came before it, of which the first
+// few (the header's pre-skip) are never heard. 0 when it can't be read.
+export function oggSeconds(data: Buffer): number {
+  const last = data.lastIndexOf('OggS')
+  const head = data.indexOf('OpusHead')
+  if (last < 0 || head < 0 || last + 14 > data.length || head + 12 > data.length) return 0
+  const samples = Number(data.readBigInt64LE(last + 6)) - data.readUInt16LE(head + 10)
+  return samples > 0 ? Math.max(1, Math.round(samples / 48_000)) : 0
+}
+
+function convert(data: Buffer, to: string[]): Promise<Buffer | undefined> {
+  return new Promise((resolveOut) => {
     let done = false
     const finish = (out: Buffer | undefined): void => {
       if (done) return
       done = true
       clearTimeout(timer)
-      resolveWav(out)
+      resolveOut(out)
     }
     const bin = findOnPath('ffmpeg')
     const timer = setTimeout(() => {
@@ -241,8 +266,8 @@ export function toWav(data: Buffer): Promise<Buffer | undefined> {
     let child: ReturnType<typeof spawn> | undefined
     if (!bin || data.length === 0) return finish(undefined)
     try {
-      // The bytes come from strangers: ffmpeg may read only the pipe, never a file or an address the audio names. Output is capped at 15 minutes.
-      const run = spawnable(bin, ['-v', 'error', '-nostdin', '-protocol_whitelist', 'pipe', '-i', 'pipe:0', '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', '-t', '900', '-f', 'wav', 'pipe:1'])
+      // The bytes come from strangers: ffmpeg may read only the pipe, never a file or an address the audio names.
+      const run = spawnable(bin, ['-v', 'error', '-nostdin', '-protocol_whitelist', 'pipe', '-i', 'pipe:0', '-vn', ...to, 'pipe:1'])
       child = spawn(run.file, run.args, { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true, windowsVerbatimArguments: run.verbatim })
       const parts: Buffer[] = []
       let size = 0
@@ -258,7 +283,7 @@ export function toWav(data: Buffer): Promise<Buffer | undefined> {
         parts.push(chunk)
       })
       child.on('error', () => finish(undefined))
-      child.on('close', (code) => finish(code === 0 && size > 44 ? fixWavHeader(Buffer.concat(parts)) : undefined))
+      child.on('close', (code) => finish(code === 0 && size > 0 ? Buffer.concat(parts) : undefined))
       // ffmpeg may stop reading early (a broken file): that closes the pipe, which is not our error.
       child.stdin?.on('error', () => {})
       child.stdin?.end(data)

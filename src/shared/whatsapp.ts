@@ -34,6 +34,13 @@ export interface WhatsAppSettings {
   dailyLimit: number // messages agents send from this number in a day
   newChatsLimit: number // of those, conversations with someone who never wrote to this number
   markRead: boolean // what an agent reads is marked as read on WhatsApp (the other side sees it)
+  // Voice calls, on numbers linked by QR. The agent that answers a conversation is the one that answers its calls.
+  callAnswer: boolean // answers who calls
+  callRing: number // seconds the phone rings first, so the owner can pick up
+  callOut: boolean // agents may ask to call someone (each call is an approval)
+  callMinutes: number // a call is at most this long
+  callDayMinutes: number // and all of a day's together
+  callWiki: boolean // looks things up in the wiki during a call, where nobody sees the answer before it is said
 }
 
 export interface WhatsAppChat {
@@ -106,6 +113,7 @@ export interface WhatsAppNumber {
   chats: WhatsAppChat[] // only the ones in `access`, for their names
   sentToday: number
   newToday: number
+  callMinutesToday: number // minutes agents talked today, rounded up
   createdAt: number
 }
 
@@ -164,6 +172,8 @@ export const POLL_OPTIONS_MAX = 12
 export const EDIT_WINDOW_MS = 15 * 60_000 // WhatsApp lets a message be edited this long after it was sent
 export const ACCESS_MAX = 2_000 // rows of who-may-use-what one number keeps
 export const CHAT_ID_MAX = 200
+export const CALL_LIMITS = { ring: 10, ringMax: 30, minutes: 5, minutesMax: 30, dayMinutes: 30, dayMinutesMax: 600 } as const
+export const CALLS_OUT_PER_DAY = 20 // calls agents place from a number in a day
 
 // Between two sends of a number: a person's pace, never a burst.
 export const SEND_GAP_MS: [number, number] = [4_000, 9_000]
@@ -175,7 +185,7 @@ const int = (v: unknown, fallback: number, min: number, max: number): number => 
 
 export function defaultSettings(kind: WhatsAppKind = 'qr'): WhatsAppSettings {
   const l = limitsOf(kind)
-  return { inbound: 'wake', pauseOnHumanMin: 30, dailyLimit: l.daily, newChatsLimit: l.newChats, markRead: false }
+  return { inbound: 'wake', pauseOnHumanMin: 30, dailyLimit: l.daily, newChatsLimit: l.newChats, markRead: false, callAnswer: false, callRing: CALL_LIMITS.ring, callOut: false, callMinutes: CALL_LIMITS.minutes, callDayMinutes: CALL_LIMITS.dayMinutes, callWiki: false }
 }
 
 // What the screen (or an old row) asks for, brought inside what's allowed: never an error.
@@ -188,9 +198,18 @@ export function clampSettings(s: Partial<WhatsAppSettings> | undefined, kind: Wh
     pauseOnHumanMin: int(s?.pauseOnHumanMin, d.pauseOnHumanMin, 0, PAUSE_MAX_MIN),
     dailyLimit,
     newChatsLimit: Math.min(dailyLimit, int(s?.newChatsLimit, d.newChatsLimit, 0, l.newChatsMax)),
-    markRead: s?.markRead === true
+    markRead: s?.markRead === true,
+    callAnswer: kind === 'qr' && s?.callAnswer === true,
+    callRing: int(s?.callRing, d.callRing, 0, CALL_LIMITS.ringMax),
+    callOut: kind === 'qr' && s?.callOut === true,
+    callMinutes: int(s?.callMinutes, d.callMinutes, 1, CALL_LIMITS.minutesMax),
+    callDayMinutes: int(s?.callDayMinutes, d.callDayMinutes, 1, CALL_LIMITS.dayMinutesMax),
+    callWiki: s?.callWiki === true
   }
 }
+
+// Whether a number takes part in calls at all: with both off, its link program leaves them to the phone.
+export const takesCalls = (s: Pick<WhatsAppSettings, 'callAnswer' | 'callOut'>): boolean => s.callAnswer || s.callOut
 
 // A group conversation's id. Only numbers linked by QR have groups.
 export const isGroupChat = (id: string): boolean => id.endsWith('@g.us')

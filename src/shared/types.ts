@@ -11,6 +11,8 @@ import type { PageSigns } from './wall'
 import type { BrowserExit, ProxyWhen } from './exit'
 import type { Skin } from './skins'
 import type { Workplace } from './workplace'
+import type { AgentVoice } from './speech'
+import type { CallCard } from './calls'
 import type { ChangeSet } from './patch'
 import { L, locale, type Lang } from './lang'
 
@@ -118,6 +120,7 @@ export interface Agent {
   memory: MemoryMode
   computer: boolean // has a computer (spec §13): see computerKind for which
   computerKind?: ComputerKind // 'linux' (default): an isolated container; 'mac': this Mac, as the user (spec §23)
+  voice?: AgentVoice // what it speaks with, in audio messages and calls (src/shared/speech.ts); unset: it only writes
   workplace?: Workplace // on a server, whether it works on the computer its person lent or on the server (src/shared/workplace.ts); unset: it picks
   web?: boolean // searches the web and reads pages with the CLI's own tools (spec §16); on unless false
   browser?: boolean // drives a browser of its own: opens, clicks, types (spec §24); off unless true
@@ -400,6 +403,7 @@ export interface Run {
   continues?: string // the reply this one goes on from: woken by an approval it asked for, or by work it handed on coming back. The conversation shows them as one
   reach?: Reach // a message the agent wrote first, without being asked (src/core/reach.ts): what it goes on, shown under it
   own?: true // work nobody asked for: the agent came with it (src/core/stale.ts). It may look at things; whatever changes anything waits for a yes, at every level
+  call?: CallCard // on a line of the system's: a phone call its agent was on (src/core/whatsapp/calls.ts)
   noNews?: true // a routine's run that found nothing new (it answered only noNewsPhrase): the conversation folds these into one line
 }
 

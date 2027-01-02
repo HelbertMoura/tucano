@@ -5,10 +5,11 @@
 import { L } from '../../shared/lang'
 import { UserError } from '../../shared/errors'
 import { MAX_TEXT, POLL_OPTIONS_MAX, type SendRefusal, type WhatsAppAuthor, type WhatsAppMessage } from '../../shared/whatsapp'
+import { SAY_MAX } from '../../shared/speech'
 import type { ToolDef } from '../gateway'
 import { shortId } from './store'
 
-export const WHATSAPP_TOOL_NAMES: ReadonlySet<string> = new Set(['whatsapp_chats', 'whatsapp_read', 'whatsapp_send', 'whatsapp_media', 'whatsapp_react', 'whatsapp_edit'])
+export const WHATSAPP_TOOL_NAMES: ReadonlySet<string> = new Set(['whatsapp_chats', 'whatsapp_read', 'whatsapp_send', 'whatsapp_media', 'whatsapp_react', 'whatsapp_edit', 'whatsapp_call'])
 
 export const READ_DEFAULT = 30
 export const READ_MAX = 100
@@ -19,7 +20,13 @@ const numberProp = (): { type: string; description: string } => ({ type: 'string
 const chatProp = (): { type: string; description: string } => ({ type: 'string', description: L('core.whatsapp.tools.nameOrIdOfTheConversation') })
 const messageProp = (): { type: string; description: string } => ({ type: 'string', description: L('core.whatsapp.tools.codeWhatsappReadShowsBetween') })
 
-export function tools(): ToolDef[] {
+// What an agent can do beyond writing: with a voice, send audio; on a number that calls out, call.
+export interface Spoken {
+  voice: boolean
+  calls: boolean
+}
+
+export function tools(can: Spoken = { voice: false, calls: false }): ToolDef[] {
   return [
     {
       name: 'whatsapp_chats',
@@ -60,6 +67,7 @@ export function tools(): ToolDef[] {
             chat: { type: 'string', description: L('core.whatsapp.tools.nameOrIdOfAnExistingConversation') },
             phone: { type: 'string', description: L('core.whatsapp.tools.phoneWithCountryCodeToStart') },
             text: { type: 'string', description: L('core.whatsapp.tools.textUpToMaxtextCharacters', { maxText: MAX_TEXT }) },
+            ...(can.voice ? { audio: { type: 'boolean', description: L('core.whatsapp.tools.textGoesAsAudio', { max: SAY_MAX }) } } : {}),
             reply_to: { ...messageProp(), description: L('core.whatsapp.tools.answersThatMessageTheCode') },
             file: { type: 'string', description: L('core.whatsapp.tools.nameOfAFileOfThisConversation') },
             poll: {
@@ -121,9 +129,29 @@ export function tools(): ToolDef[] {
           required: ['number', 'chat', 'message']
         }
       }
-    }
+    },
+    ...(can.calls ? [callTool()] : [])
   ]
 }
+
+const callTool = (): ToolDef => ({
+  name: 'whatsapp_call',
+  get description() {
+    return L('core.whatsapp.tools.callsSomeone')
+  },
+  get inputSchema() {
+    return {
+      type: 'object' as const,
+      properties: {
+        number: numberProp(),
+        chat: chatProp(),
+        reason: { type: 'string', description: L('core.whatsapp.tools.callReason') },
+        first: { type: 'string', description: L('core.whatsapp.tools.callFirst') }
+      },
+      required: ['number', 'chat', 'reason']
+    }
+  }
+})
 
 // ---------- reading arguments ----------
 

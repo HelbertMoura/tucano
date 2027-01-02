@@ -8,18 +8,19 @@
 import { L } from '../../shared/lang'
 import { UserError } from '../../shared/errors'
 import { isGroupChat, SEND_GAP_MS, type WhatsAppAuthor, type WhatsAppMediaKind, type WhatsAppStatus } from '../../shared/whatsapp'
-import { LinkError, WhatsAppLink, type LinkChange, type LinkEvent, type LinkHooks, type LinkMessage, type LinkOptions } from './link'
+import { LinkError, WhatsAppLink, type LinkCallEvent, type LinkChange, type LinkEvent, type LinkHooks, type LinkMessage, type LinkOptions } from './link'
 import { requestOf, typedLength, type Outgoing } from './qr-actions'
 import type { ChatPatch } from './store'
 import { authorOf, cleanName, contactPatchOf, describe, downloadError, endText, keep, log, noop, quotedOf, sentenceOf, Unconfirmed } from './wire'
 
 export { describe, jidPhone, Unconfirmed } from './wire'
 export type { Outgoing } from './qr-actions'
+export type QrCallEvent = LinkCallEvent
 
 // What the driver needs of the program's client (link.ts): tests hand in a fake that speaks the protocol.
 export type Link = Pick<
   WhatsAppLink,
-  'start' | 'stop' | 'connect' | 'logout' | 'sendText' | 'sendFile' | 'sendPoll' | 'react' | 'edit' | 'revoke' | 'markRead' | 'presence' | 'download' | 'requestHistory' | 'checkPhone' | 'contacts' | 'groups'
+  'start' | 'stop' | 'connect' | 'logout' | 'sendText' | 'sendFile' | 'sendPoll' | 'react' | 'edit' | 'revoke' | 'markRead' | 'presence' | 'download' | 'requestHistory' | 'checkPhone' | 'contacts' | 'groups' | 'callPlace' | 'callAnswer' | 'callHangup' | 'callSay' | 'callHush'
 >
 export type LinkFactory = (opts: LinkOptions, hooks: LinkHooks) => Link
 export const realLink: LinkFactory = (opts, hooks) => new WhatsAppLink(opts, hooks)
@@ -76,12 +77,14 @@ export interface QrHooks {
   chat(c: ChatPatch): void
   message(m: QrMessage): void
   change?(c: QrChange): void
+  call?(e: QrCallEvent): void
 }
 
 export interface QrOptions {
   dbPath: string // this number's session database
   link?: LinkFactory
   pace?: Pace
+  calls?: boolean // the program takes part in voice calls
 }
 
 export class QrDriver {
@@ -104,6 +107,10 @@ export class QrDriver {
     this.pace = opts.pace ?? PACE
   }
 
+  get takesCalls(): boolean {
+    return this.opts.calls === true
+  }
+
   get status(): QrStatus {
     return { ...this.view }
   }
@@ -115,7 +122,7 @@ export class QrDriver {
     this.phone = phone
     this.set({ status: 'connecting', error: undefined, qr: undefined, pairingCode: undefined })
     try {
-      const link = (this.link ??= (this.opts.link ?? realLink)({ dbPath: this.opts.dbPath }, { event: (e) => this.onEvent(e), exit: (i) => this.onExit(i), log: (line) => console.error('[whatsapp]', line) }))
+      const link = (this.link ??= (this.opts.link ?? realLink)({ dbPath: this.opts.dbPath, ...(this.opts.calls ? { calls: true } : {}) }, { event: (e) => this.onEvent(e), exit: (i) => this.onExit(i), log: (line) => console.error('[whatsapp]', line) }))
       await link.start()
       if (this.ended) return
       const res = await link.connect(onlyLinked ? { onlyLinked: true } : phone ? { phone } : {})
@@ -196,6 +203,13 @@ export class QrDriver {
           if (p) this.hooks.chat(p)
           return
         }
+        case 'call':
+          if (keep(e.chat)) this.hooks.call?.(e)
+          return
+        case 'call_state':
+        case 'call_audio':
+          this.hooks.call?.(e)
+          return
         case 'history':
           return
       }
@@ -375,6 +389,31 @@ export class QrDriver {
       this.lastSentAt = Date.now()
       if (!this.ended) void link.presence({ chat, state: 'paused' }).catch(noop)
     }
+  }
+
+  // ---------- a call ----------
+
+  // None of these waits behind the messages in line: a call is happening now.
+  async callPlace(chat: string): Promise<string> {
+    const link = this.live()
+    try {
+      return await link.callPlace(chat)
+    } catch (e) {
+      log(e)
+      throw new UserError(L('core.whatsapp.qr.whatsappDidntPlaceTheCall'))
+    }
+  }
+  async callAnswer(call: string): Promise<void> {
+    await this.live().callAnswer(call)
+  }
+  async callHangup(call: string, drain: boolean): Promise<void> {
+    await this.live().callHangup(call, drain)
+  }
+  async callSay(call: string, pcm: Buffer): Promise<void> {
+    await this.live().callSay(call, pcm.toString('base64'))
+  }
+  async callHush(call: string): Promise<void> {
+    await this.live().callHush(call)
   }
 
   // The conversation id of a phone number, or undefined when that number is not on WhatsApp.

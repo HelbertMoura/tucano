@@ -113,6 +113,13 @@ export type LinkEvent =
   | LinkChange
   | ({ event: 'contact'; lastAt?: number } & LinkContact)
   | { event: 'history'; type: string; chats: number; messages: number; progress?: number }
+  | LinkCallEvent
+
+// Voice calls, only from a program started with `calls`. Its sound is 16 kHz mono PCM16, base64.
+export type LinkCallEvent =
+  | { event: 'call'; call: string; chat: string; phone?: string; at: number } // someone calls: it rings here and on the phone
+  | { event: 'call_state'; call: string; state: 'active' | 'ended'; reason?: string }
+  | { event: 'call_audio'; call: string; pcm: string }
 
 export interface LinkGroup {
   chat: string
@@ -140,7 +147,7 @@ export interface LinkCommands {
   logout: [Record<string, never>, { told: boolean }]
   shutdown: [Record<string, never>, Record<string, never>]
   send_text: [{ chat: string; text: string; reply?: LinkReply }, Sent]
-  send_file: [{ chat: string; path: string; kind: 'image' | 'video' | 'audio' | 'document'; mime: string; fileName?: string; caption?: string; voice?: boolean; reply?: LinkReply }, Sent]
+  send_file: [{ chat: string; path: string; kind: 'image' | 'video' | 'audio' | 'document'; mime: string; fileName?: string; caption?: string; voice?: boolean; seconds?: number; reply?: LinkReply }, Sent]
   send_poll: [{ chat: string; name: string; options: string[]; selectableCount: number }, Sent]
   react: [{ chat: string; target: { id: string; fromMe: boolean; author?: string }; emoji: string }, Sent]
   edit: [{ chat: string; target: string; text: string }, Sent]
@@ -153,6 +160,11 @@ export interface LinkCommands {
   contacts: [Record<string, never>, { contacts: LinkContact[] }]
   contact: [{ chat: string }, { contact: LinkContact | null }]
   groups: [Record<string, never>, { groups: LinkGroup[] }]
+  call_place: [{ chat: string }, { call: string }]
+  call_answer: [{ call: string }, Record<string, never>]
+  call_hangup: [{ call: string; drain?: boolean }, Record<string, never>]
+  call_say: [{ call: string; pcm: string }, Record<string, never>]
+  call_hush: [{ call: string }, Record<string, never>]
 }
 export type LinkCommand = keyof LinkCommands
 
@@ -201,6 +213,7 @@ export interface LinkOptions {
   dbPath: string // this number's session database (the program creates it 0600)
   bin?: string // default: resolveLinkBinary()
   binArgs?: string[] // before the program's own flags (tests run a script through node)
+  calls?: boolean // takes part in voice calls; off, a call only rings on the phone
   logLevel?: 'debug' | 'info' | 'warn' | 'error' | 'none'
   deviceName?: string // what the phone lists under linked devices
   timeoutMs?: Partial<Record<LinkCommand, number>> // per command, over the defaults below
@@ -290,7 +303,7 @@ export class WhatsAppLink {
       this.hooks.exit?.({ code: null, signal: null })
       return
     }
-    const args = [...(this.opts.binArgs ?? []), '-db', this.opts.dbPath, '-log-level', this.opts.logLevel ?? 'warn', '-device-name', this.opts.deviceName ?? 'Tucano']
+    const args = [...(this.opts.binArgs ?? []), '-db', this.opts.dbPath, '-log-level', this.opts.logLevel ?? 'warn', '-device-name', this.opts.deviceName ?? 'Tucano', ...(this.opts.calls ? ['-calls'] : [])]
     let child: Child
     try {
       child = spawn(bin, args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
@@ -465,6 +478,23 @@ export class WhatsAppLink {
 
   groups(): Promise<LinkGroup[]> {
     return this.request('groups', {}).then((r) => r.groups)
+  }
+
+  callPlace(chat: string): Promise<string> {
+    return this.request('call_place', { chat }).then((r) => r.call)
+  }
+  callAnswer(call: string): Promise<LinkCommands['call_answer'][1]> {
+    return this.request('call_answer', { call })
+  }
+  // `drain`: after what is still waiting to be heard.
+  callHangup(call: string, drain = false): Promise<LinkCommands['call_hangup'][1]> {
+    return this.request('call_hangup', { call, drain })
+  }
+  callSay(call: string, pcm: string): Promise<LinkCommands['call_say'][1]> {
+    return this.request('call_say', { call, pcm })
+  }
+  callHush(call: string): Promise<LinkCommands['call_hush'][1]> {
+    return this.request('call_hush', { call })
   }
 
   // ---------- stopping ----------

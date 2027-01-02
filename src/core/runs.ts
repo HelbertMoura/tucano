@@ -24,6 +24,7 @@ import { saysNothing, type Brought } from './reach'
 import { WIKI_TOOL_NAMES, WIKI_TOOLS, wikiCall, type Wiki } from './wiki'
 import { BROWSER_LOOKS, BROWSER_TOOL_NAMES, browserStep, browserTools, NAVEGADOR, type Browser } from './browser'
 import { APP_TOOL_NAMES, APPS, appStep, appTools, type DesktopApps } from './apps'
+import type { CallCard } from '../shared/calls'
 import { chatKey, WHATSAPP, WHATSAPP_TOOL_NAMES, type WhatsApp } from './whatsapp'
 import { artifactKind, COMPUTER_TOOL_NAMES, computerTools, folderToLend, stepFor, type Computers } from './computer'
 import type { Vault } from './vault'
@@ -1950,8 +1951,18 @@ export class Runner {
   async runInbound(agent: Agent, conv: Conversation, note: string, task: string, chat?: string, title?: string): Promise<Message | undefined> {
     if (this.paused || agent.archived) return undefined
     const threadId = chat ? this.inboundThread(conv.id, chat, title ?? note) : undefined
-    this.post(conv.id, threadId, note)
+    if (note) this.post(conv.id, threadId, note) // a call has its own line there already (callLine)
     return this.startReply(agent, conv, { depth: 1, task, outside: true, ...(threadId ? { threadId } : {}), ...(chat ? { whatsapp: chat } : {}) })
+  }
+
+  // A phone call of an agent's (src/core/whatsapp/calls.ts): one line in the WhatsApp conversation's thread, written
+  // when it starts and again as it goes. `text` is what an app that doesn't know calls shows.
+  callLine(conv: Conversation, chat: string, title: string, text: string, card: CallCard): void {
+    const threadId = this.inboundThread(conv.id, chat, title)
+    const id = `call-${card.id}`
+    const m: Message = { id, conversationId: conv.id, author: { kind: 'system' }, text, at: this.deps.db.message(id)?.at ?? Date.now(), run: { status: 'done', steps: [], call: card }, threadId }
+    this.deps.db.saveMessage(m)
+    this.deps.emit({ type: 'message', message: m })
   }
 
   // A turn nobody asked for: the agent looks into `task` and comes with what it has ready, or with nothing at all.
@@ -3333,7 +3344,7 @@ ${note}`,
       ...(computers ? computerTools(agent).map((t) => withStage(withKeys(t.name === 'bash' ? withBackground(withRules(t)) : t))) : []),
       ...(browser ? browserTools().map(withStage) : []),
       ...(apps ? appTools(agent).map(withStage) : []),
-      ...(whatsapp?.has(agent.id) ? whatsapp.tools() : []),
+      ...(whatsapp?.has(agent.id) ? whatsapp.tools(agent.id) : []),
       ...(routines ? [SCHEDULE_ROUTINE, CANCEL_ROUTINE] : []),
       ...(skills ? [...(mySkills.length ? [READ_SKILL] : []), PROPOSE_SKILL] : []),
       ...(wiki ? WIKI_TOOLS : []),
@@ -5696,7 +5707,7 @@ ${note}`,
         outcome = L('core.runs.didntSendWhatsappIsntAvailable')
         task = L('core.runs.meApprovedWhatButWhatsapp', { me, what })
       } else {
-        outcome = decision === 'refused' ? L('core.runs.nothingWasSent') : expired
+        outcome = decision === 'refused' ? (ap.tool === 'whatsapp_call' ? L('core.runs.nobodyWasCalled') : L('core.runs.nothingWasSent')) : expired
         task = L('core.runs.meDidntAnswerTheRequestFor6', { me, decision, what, hasReason: (decision === 'refused') ? (!!reason) : undefined, reason })
       }
     } else if (ap.connectorId === COFRE) {

@@ -12,6 +12,7 @@ import type { Lang } from './lang'
 import type { PanelView } from './panels'
 import type { HookCheck, HookService, RoutineCalls, ExecutionFilter, ExecutionPage, ExecutionStep, TracesTest, TracesView, MessageHit, Specialty } from './types'
 import type { ProxyWhen } from './exit'
+import type { SpeechState, VoiceGender, VoiceLibrary, VoiceOption } from './speech'
 import type { BackupSummary, RestorePreview, WikiChange, WikiGitSetup, WikiGitStatus, WikiGitTest, WikiHit, WikiPage, WikiImport, WikiPageInfo, WikiReview, WikiSource, WikiVersion, NodeInfo, NodeLogEntry } from './types'
 import type { Doc, DocAnswer, DocEvent, DocFolder, DocHit, DocsTree, DocVersion, FolderAccess } from './docs'
 import type { AppProvider, CatalogCategory, CatalogView, OwnAppGuide } from './connector-catalog'
@@ -269,6 +270,15 @@ export interface Api {
   whatsappTemplates(p: { id: string; fresh?: boolean }): Promise<WhatsAppTemplate[]> // a cloud number's approved templates, from Meta
   whatsappSubscribe(p: { id: string }): Promise<WhatsAppNumber> // tells Meta again where to send a cloud number's webhooks
   whatsappReplaceKeys(p: { id: string; token?: string; appSecret?: string }): Promise<WhatsAppNumber> // a cloud number's new access token and/or app secret, checked with Meta first
+  // The agents' voices (src/shared/speech.ts): admins only.
+  speechState(): Promise<SpeechState>
+  speechConnect(p: { key: string }): Promise<SpeechState> // the key is tried first; throws why it was refused
+  speechDisconnect(): Promise<void> // forgets the key, and removes what Tucano made in that account
+  speechModel(p: { model: string }): Promise<SpeechState> // what thinks during a call, one of CALL_MODELS
+  speechVoices(p: { q?: string }): Promise<VoiceOption[]> // the ones in the account
+  speechLibrary(p: { q?: string; gender?: VoiceGender; page?: number }): Promise<VoiceLibrary> // everyone's, in the workspace's language
+  speechTake(p: { id: string }): Promise<void> // brings one of the library into the account; throws why it can't
+  speechSample(p: { id: string }): Promise<string> // a data URL
   exportTeam(): string // the team as Markdown
   importTeam(p: { text: string }): string // what was added; throws if it isn't a team file
   // The Tucano account (core/account.ts): optional; the owner's sign-in links this Tucano to it.
@@ -493,12 +503,13 @@ export type CoreEvent =
   | { type: 'people'; people: Person[]; former?: Pick<Person, 'id' | 'name'>[] } // someone joined, left or changed their name
   | { type: 'inbox'; inbox?: Inbox } // what waits on this person changed (each gets their own)
   | { type: 'delegations'; delegations?: Delegation[] } // work handed down the tree changed (each gets what they may see)
+  | { type: 'speech' } // the voice service was connected, taken away or stopped working (admins read it again: speechState)
   | { type: 'whatsapp' } // a number's state changed (admins read it again: whatsappState)
   | { type: 'leaves'; leaves?: TucaLeave[] } // what a person let the Tuca do himself changed (each gets their own)
   | { type: 'invites' } // an invite was made, taken back, renewed or used: admins read listInvites() again
 
 // Every kind of event, so a test can go through them all (people.ts's eventFor decides each one's audience).
-export const CORE_EVENT_TYPES = ['voice', 'node', 'tasks', 'message', 'delta', 'thinking', 'agent', 'agent_removed', 'conversation', 'store_catalog', 'settings', 'connector', 'connector_removed', 'approval', 'memory', 'memory_removed', 'computer', 'browser', 'browser_frame', 'browser_sessions', 'artifact', 'mini_app', 'mini_app_data', 'routine', 'routine_removed', 'conversation_removed', 'messages_removed', 'skill', 'skill_removed', 'wiki', 'docs', 'people', 'inbox', 'delegations', 'leaves', 'invites', 'whatsapp'] as const satisfies readonly CoreEvent['type'][]
+export const CORE_EVENT_TYPES = ['speech', 'voice', 'node', 'tasks', 'message', 'delta', 'thinking', 'agent', 'agent_removed', 'conversation', 'store_catalog', 'settings', 'connector', 'connector_removed', 'approval', 'memory', 'memory_removed', 'computer', 'browser', 'browser_frame', 'browser_sessions', 'artifact', 'mini_app', 'mini_app_data', 'routine', 'routine_removed', 'conversation_removed', 'messages_removed', 'skill', 'skill_removed', 'wiki', 'docs', 'people', 'inbox', 'delegations', 'leaves', 'invites', 'whatsapp'] as const satisfies readonly CoreEvent['type'][]
 // …and none left out: a new kind of event fails to compile here until it's listed.
 type _AllListed = Exclude<CoreEvent['type'], (typeof CORE_EVENT_TYPES)[number]> extends never ? true : never
 export const _allEventsListed: _AllListed = true

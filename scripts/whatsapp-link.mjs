@@ -31,7 +31,7 @@ const stamp = join(out, 'VERSION')
 
 // Rebuilt only when the source changed: the stamp is a hash of every file the build reads.
 const hash = createHash('sha256')
-for (const f of readdirSync(src).filter((f) => /\.go$|^go\.(mod|sum)$/.test(f) && !f.endsWith('_test.go')).sort()) {
+for (const f of readdirSync(src, { recursive: true }).filter((f) => /\.(go|bin)$|^go\.(mod|sum)$/.test(f) && !f.endsWith('_test.go')).sort()) {
   hash.update(f).update('\0').update(readFileSync(join(src, f))).update('\0')
 }
 const want = hash.digest('hex').slice(0, 16)
@@ -59,6 +59,8 @@ for (const line of modules.split('\n').filter(Boolean)) {
   const file = dir && readdirSync(dir).find((f) => /^(LICEN[CS]E|COPYING)(\.(md|txt))?$/i.test(f))
   notices.push(`==== ${path} ${version}`, file ? readFileSync(join(dir, file), 'utf8').trim() : '(no license file in the module)', '')
 }
+// Copied in, not a module (scripts/meowcaller.mjs).
+notices.push(`==== ${readFileSync(join(src, 'meowcaller', 'UPSTREAM'), 'utf8').split('\n').slice(0, 2).join(', ')}`, readFileSync(join(src, 'meowcaller', 'LICENSE'), 'utf8').trim(), '')
 writeFileSync(join(out, 'NOTICES.txt'), notices.join('\n'))
 writeFileSync(stamp, `${want}\n`)
 const mb = (statSync(join(out, name)).size / 1048576).toFixed(1)

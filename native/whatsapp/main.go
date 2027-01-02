@@ -2,7 +2,7 @@
 // code) and speaks newline-delimited JSON over stdin/stdout: requests in, one response each, and
 // events out. See PROTOCOL.md. stdout carries the protocol and nothing else; logs go to stderr.
 //
-//	tucano-whatsapp -db /path/to/number.db [-log-level warn] [-device-name Tucano]
+//	tucano-whatsapp -db /path/to/number.db [-log-level warn] [-device-name Tucano] [-calls]
 //
 // It exits cleanly when stdin ends, on SIGINT/SIGTERM, or on a `shutdown` request.
 package main
@@ -43,6 +43,7 @@ func main() {
 	dbPath := flag.String("db", "", "the session database of this number (created 0600 if missing)")
 	level := flag.String("log-level", "warn", "debug, info, warn, error or none (logs go to stderr)")
 	deviceName := flag.String("device-name", "Tucano", "the name the phone shows under linked devices")
+	calls := flag.Bool("calls", false, "take part in voice calls (off: a call only rings on the phone)")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
 	if *showVersion {
@@ -52,7 +53,7 @@ func main() {
 	// The protocol keeps the real stdout; anything else that prints lands on stderr.
 	protocol := os.Stdout
 	os.Stdout = os.Stderr
-	os.Exit(run(protocol, *dbPath, *level, *deviceName))
+	os.Exit(run(protocol, *dbPath, *level, *deviceName, *calls))
 }
 
 // openDB opens (or creates, 0600) the session database in its folder (0700).
@@ -81,7 +82,7 @@ func openDB(ctx context.Context, path string, log interface {
 	return sqlstore.New(ctx, "sqlite", dsn, nil)
 }
 
-func run(protocol *os.File, dbPath, level, deviceName string) int {
+func run(protocol *os.File, dbPath, level, deviceName string, calls bool) int {
 	restrictFiles()
 	logger, err := newLogger(os.Stderr, level)
 	if err != nil {
@@ -100,6 +101,7 @@ func run(protocol *os.File, dbPath, level, deviceName string) int {
 
 	out := NewWriter(protocol)
 	session := NewSession(root, out, logger, db)
+	session.withCalls = calls
 	srv := NewServer(out, logger)
 
 	var once sync.Once

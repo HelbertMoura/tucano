@@ -6,13 +6,17 @@ What changed in each version of Tucano. The format follows [Keep a Changelog](ht
 
 > **Em português:**
 > - **Novo:** Tucano na tela. Aperte Ctrl+Espaço no Mac, ou Ctrl+Shift+Espaço no Windows e no Linux, em qualquer programa, e clique no que você quer perguntar ou arraste para selecionar uma área. Um agente responde ali do lado, escreve no campo que você clicou e a conversa fica na DM dele. Em Configurações › Geral você muda o atalho ou desliga. No Linux com Wayland, em vez de clicar, você seleciona uma área na foto da tela.
+> - **Novo:** os agentes ganham **voz**, com o ElevenLabs e a sua chave (Conectores › Vozes). Você escolhe entre milhares de vozes em português, ou uma que clonou, e ouve antes. No WhatsApp, quem manda áudio recebe áudio de volta, e a aprovação mostra o texto antes.
+> - **Novo (experimental):** **ligações** num número de WhatsApp conectado por QR code. O agente atende quem liga, depois de tocar uns segundos no seu celular, e pode ligar para um contato com a sua aprovação. Quando desliga, o que foi dito fica na conversa e ele faz o que foi combinado. Quem decide as respostas na ligação você escolhe: Gemini, Claude ou GPT, já incluídos no ElevenLabs. Vem desligado.
 > - **Melhorado:** o texto que você digitou e não enviou agora continua no campo depois de fechar ou recarregar o Tucano. Imagens e arquivos anexados ainda precisam ser anexados de novo.
-> - **Corrigido:** um agente com um modelo Gemini ligado por Endpoint não falha mais com o erro 400 ao usar uma ferramenta.
 > - **Melhorado:** quando você pede um formato exato (só uma letra, um número, um JSON), o agente é orientado a mandar só isso.
+> - **Corrigido:** um agente com um modelo Gemini ligado por Endpoint não falha mais com o erro 400 ao usar uma ferramenta.
 
 ### Added
 
 - **Tucano on screen.** Press Ctrl+Space on a Mac, or Ctrl+Shift+Space on Windows and Linux, in any app: what is under the pointer lights up, and a click on it, or an area you drag over, is what you ask about. An agent answers in a balloon right beside it, can put a text in the field you clicked (with an undo), and the conversation stays in its DM. It sends a picture of the window or of the area and the text on screen only when you ask. Settings › General changes the shortcut or turns it off. On a Mac it asks for Accessibility and Screen Recording; on Linux with Wayland, where no app sees a click outside its own windows, you select an area on a picture of the screen. New on Windows and Linux: tell us what doesn't work in your apps.
+- **A voice for each agent.** Connectors › Voices takes an ElevenLabs key, kept encrypted, and each agent picks a voice, which can be heard first: from ElevenLabs' library, in the workspace's language, or from the account, cloned ones included. On WhatsApp an agent with a voice answers audio with audio. A message that waits for an approval shows its text, and the audio is made only after the yes.
+- **Calls on WhatsApp (experimental).** On a number linked by QR code, the agent that answers a conversation can take its calls, after the phone rings for a few seconds, and ask to call someone, which is always an approval. During a call it talks and takes notes, and sends or changes nothing; afterwards what was said is in its conversation and it does what was agreed, with the usual approvals. What decides the answers during a call is a choice in Connectors › Voices (Gemini, Claude or GPT), run and billed by ElevenLabs with no other key. There are limits per call and per day, and the wiki stays out of calls unless it is turned on. Both are off by default, and a number with calls off runs exactly as before.
 
 ### Changed
 

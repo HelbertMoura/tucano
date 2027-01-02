@@ -8,6 +8,7 @@ the details, and the TypeScript side is `src/core/whatsapp/link.ts`.
 The program does four things: it links the number, keeps the connection up, hands over what
 arrives, and sends what the core asks it to. Every rule (access, approvals, limits, storage) stays
 in the core. It handles one-to-one chats and groups; broadcasts, status and channels are ignored.
+Started with `-calls`, it also answers and places one-to-one voice calls.
 
 ## Build
 
@@ -29,12 +30,32 @@ Tests need no network:
 cd native/whatsapp && go vet ./... && go test ./...
 ```
 
+## Calls
+
+Voice calls come from [meowcaller](https://github.com/purpshell/meowcaller), a copy of which is in
+`meowcaller/`, pinned to the commit in `meowcaller/UPSTREAM`. It is a copy because meowcaller now builds
+on a fork of whatsmeow, and a Go module can't be pointed at another one by a different name
+([issue 55](https://github.com/purpshell/meowcaller/issues/55)). Only the import paths differ. Don't
+edit it: change the commit and run
+
+```sh
+node scripts/meowcaller.mjs <commit>   # runs its tests against this whatsmeow, then copies it
+```
+
+It reaches into whatsmeow by reflection, so a whatsmeow update can close that door:
+`TestCallsHookIntoThisWhatsmeow` fails when it does.
+
+WhatsApp offers no such thing for linked devices. Like the rest of this program, it isn't affiliated
+with or approved by WhatsApp, and it includes an independent implementation of the sound codec
+WhatsApp uses on calls (MLow).
+
 ## Licenses
 
 - **whatsmeow** (`go.mau.fi/whatsmeow`) is under the **Mozilla Public License 2.0**. It is used
   unmodified, as an ordinary Go module dependency. None of its files are vendored, copied or
   changed here. Its source is at https://github.com/tulir/whatsmeow, and the exact version is
   pinned in `go.mod` and `go.sum`.
+- **meowcaller** is under the **MIT License** (`meowcaller/LICENSE`).
 - whatsmeow depends on **`go.mau.fi/libsignal`, which is under GPL-3.0**. It is linked into this
   binary, which therefore has to be distributed under terms compatible with GPL-3.0. MPL-2.0 allows
   combination with GPL-3.0 (section 3.3). The program runs as a separate process and speaks to

@@ -343,7 +343,15 @@ export const COUNTED: Record<Method, boolean> = {
   whatsappHistory: false,
   whatsappTemplates: false,
   whatsappSubscribe: true,
-  whatsappReplaceKeys: true
+  whatsappReplaceKeys: true,
+  speechState: false,
+  speechConnect: true,
+  speechDisconnect: true,
+  speechModel: true,
+  speechVoices: false,
+  speechLibrary: false,
+  speechTake: true,
+  speechSample: false
 }
 
 export const USAGE_ACTIONS = Object.keys(COUNTED).filter((m) => COUNTED[m as Method])
@@ -459,6 +467,7 @@ export type Door = (typeof DOORS)[number]
 export const WINDOWS = [
   'settings',
   'agent',
+  'agent_voice',
   'panel',
   'looks',
   'news',

@@ -434,7 +434,15 @@ export const NEEDS: Record<Method, Need> = {
   whatsappHistory: 'admin',
   whatsappTemplates: 'admin',
   whatsappSubscribe: 'admin',
-  whatsappReplaceKeys: 'admin'
+  whatsappReplaceKeys: 'admin',
+  speechState: 'admin',
+  speechConnect: 'admin',
+  speechDisconnect: 'admin',
+  speechModel: 'admin',
+  speechVoices: 'admin',
+  speechLibrary: 'admin',
+  speechTake: 'admin',
+  speechSample: 'admin'
 }
 
 // An agent's computer: anyone who sees the agent may look at it again (its page does, opening);

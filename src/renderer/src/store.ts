@@ -98,7 +98,7 @@ export type View =
   | { kind: 'tuca'; from?: View; making?: boolean; byHand?: boolean } // the Tuca's screen; closing goes back to `from`. making: opened to make an agent, so the proposal is beside the chat. byHand: opened on the templates form ("Quem vai trabalhar com você?")
   | { kind: 'approvals' }
   | { kind: 'usage'; executions?: { agentId?: string; days?: number } } // `executions`: go to that list, filtered
-  | { kind: 'connectors'; mine?: boolean; open?: string } // open: a connector's id, to land on its page; mine: in Leve, the reader's own accounts (Ajustes › Suas contas)
+  | { kind: 'connectors'; mine?: boolean; open?: string } // open: a connector's id ('voices': the agents' voices), to land on its page; mine: in Leve, the reader's own accounts (Ajustes › Suas contas)
   | { kind: 'vault'; tab?: 'keys' | 'logins' | 'sessions' | 'log' } // the Cofre (components/Vault.tsx); in Leve, Logins guardados, and Onde você entrou for 'sessions'
   | { kind: 'memory' }
   | { kind: 'wiki'; title?: string; edit?: boolean; tab?: 'pages' | 'pending' | 'sources' | 'review'; source?: string } // the wiki's home (a tab), a page (being edited), or a source
@@ -167,6 +167,7 @@ export interface State {
   selectedSkills: ReadonlySet<string>
   skillArchive: { ids: ReadonlySet<string>; phase: 'confirming' | 'archiving' } | null
   wikiRev: number // goes up when a wiki page changes: the wiki screens read again
+  speechRev: number // goes up when the voice service is connected or taken away
   whatsappRev: number // goes up when a WhatsApp number changes: its screen reads again
   docsRev: number // goes up when a folder or a document changes: Documentos reads again
   invitesRev: number // goes up when an invite is made, taken back, renewed or used: useInvites reads again (admins)
@@ -229,6 +230,7 @@ let state: State = {
   threadSeen: loadSeen(),
   openThreads: {},
   wikiRev: 0,
+  speechRev: 0,
   whatsappRev: 0,
   docsRev: 0,
   invitesRev: 0,
@@ -901,6 +903,8 @@ function apply(e: CoreEvent): void {
         return { ...s, skills: s.skills.filter((k) => k.id !== e.id), selectedSkills: deselectSkill(s, e.id) }
       case 'wiki':
         return { ...s, wikiRev: s.wikiRev + 1 }
+      case 'speech':
+        return { ...s, speechRev: s.speechRev + 1 }
       case 'whatsapp':
         return { ...s, whatsappRev: s.whatsappRev + 1 }
       case 'docs':

@@ -2,7 +2,7 @@
 > Números de WhatsApp do time: ligar por QR code ou pela API oficial da Meta, o que cada agente lê e faz com contatos e grupos, aprovações, limites e o que acontece quando chega mensagem.
 
 ## O que é
-Você cadastra números do time e escolhe **qual agente usa qual conversa**: **só ler** ou **ler e responder**. Só o dono mexe, em **Configurações › Celular** (Settings › Phone). Os agentes só enxergam os contatos e **grupos** que você liberar.
+Cadastre números e escolha **qual agente usa qual conversa**: **só ler** ou **ler e responder**. Só o dono mexe, em **Configurações › Celular** (Settings › Phone). Os agentes só veem contatos e **grupos** liberados.
 
 ## Como ligar
 - **QR code**: um WhatsApp já num celular vira mais um "aparelho conectado" (WhatsApp › Aparelhos conectados › Conectar um aparelho; ou um código de 8 letras). Não é oficial.
@@ -25,11 +25,14 @@ Só no QR. O agente responde **só quando chamarem** (padrão: um **@** no núme
 - **Corrigem** (nos primeiros minutos) ou **apagam** a própria mensagem.
 - O botão da conversa traz **mensagens anteriores** do celular.
 
+## Voz
+**Áudio** e **ligações**: veja **voz**.
+
 ## Aprovações
 O pedido mostra o conteúdo exato (de um modelo, o texto preenchido); **nada sai antes do seu ok**. **Sempre enviar nesta conversa** libera os próximos envios dali; na API oficial, o primeiro contato sempre pede. Veja **aprovacoes**.
 
 ## Limites (não serve pra disparo em massa)
-Cada número tem um máximo de mensagens e de conversas novas por dia, ajustável até um teto, baixo no QR: o WhatsApp bloqueia quem manda muito, e número bloqueado não volta.
+Cada número tem um máximo de mensagens e de conversas novas por dia, com um teto, baixo no QR: o WhatsApp bloqueia quem manda muito, e número bloqueado não volta.
 
 ## Quando chega uma mensagem
 - **Só guarda** a conversa (90 dias): o agente lê quando precisar.

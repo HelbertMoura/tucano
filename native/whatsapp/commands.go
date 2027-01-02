@@ -95,6 +95,7 @@ func register(srv *Server, s *Session, stop func()) {
 	srv.Handle("contacts", s.contacts)
 	srv.Handle("contact", s.contactOne)
 	srv.Handle("groups", s.groups)
+	registerCalls(srv, s)
 }
 
 // ---------- sending ----------
@@ -217,6 +218,7 @@ type fileParams struct {
 	FileName string `json:"fileName"`
 	Caption  string `json:"caption"`
 	Voice    *bool  `json:"voice"` // audio: a voice note (default: when the mime is ogg/opus)
+	Seconds  uint32 `json:"seconds"` // audio: how long it is, which WhatsApp shows before it is played
 	Reply    *Reply `json:"reply"`
 }
 
@@ -242,7 +244,11 @@ func fileMessage(p fileParams, up whatsmeow.UploadResponse, ci *waE2E.ContextInf
 		if voice {
 			mime = "audio/ogg; codecs=opus" // what a voice note is made of: it shows the little play bar
 		}
-		return &waE2E.Message{AudioMessage: &waE2E.AudioMessage{URL: proto.String(up.URL), DirectPath: proto.String(up.DirectPath), MediaKey: up.MediaKey, FileEncSHA256: up.FileEncSHA256, FileSHA256: up.FileSHA256, FileLength: proto.Uint64(up.FileLength), Mimetype: proto.String(mime), PTT: proto.Bool(voice), ContextInfo: ci}}
+		var seconds *uint32
+		if p.Seconds > 0 {
+			seconds = proto.Uint32(p.Seconds)
+		}
+		return &waE2E.Message{AudioMessage: &waE2E.AudioMessage{Seconds: seconds, URL: proto.String(up.URL), DirectPath: proto.String(up.DirectPath), MediaKey: up.MediaKey, FileEncSHA256: up.FileEncSHA256, FileSHA256: up.FileSHA256, FileLength: proto.Uint64(up.FileLength), Mimetype: proto.String(mime), PTT: proto.Bool(voice), ContextInfo: ci}}
 	default:
 		name := cleanName(p.FileName)
 		if name == "" {

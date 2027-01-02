@@ -515,10 +515,10 @@ describe('the tools agents get', () => {
     const dir = mkdtempSync(join(tmpdir(), 'wa-tools-'))
     const wa = new WhatsApp({ dir, agents: () => [], changed: () => {}, wake: () => {}, artifact: () => undefined })
     try {
-      const defs = wa.tools()
+      const defs = wa.tools('vendas')
       const names = ['whatsapp_chats', 'whatsapp_read', 'whatsapp_send', 'whatsapp_media', 'whatsapp_react', 'whatsapp_edit']
       expect(defs.map((t) => t.name)).toEqual(names)
-      expect([...WHATSAPP_TOOL_NAMES]).toEqual(names)
+      expect([...WHATSAPP_TOOL_NAMES]).toEqual([...names, 'whatsapp_call']) // only where calls are on
       for (const t of defs) {
         const schema = t.inputSchema as { properties: Record<string, unknown>; required?: string[] }
         for (const r of schema.required ?? []) expect(Object.keys(schema.properties), `${t.name}.${r}`).toContain(r)
@@ -795,6 +795,21 @@ class FakeLink implements Link {
   }
   logout() {
     return this.rec('logout', {}, { told: true })
+  }
+  callPlace(chat: string) {
+    return this.rec('call_place', { chat }, 'OUTCALL')
+  }
+  callAnswer(call: string) {
+    return this.rec('call_answer', { call }, {})
+  }
+  callHangup(call: string, drain = false) {
+    return this.rec('call_hangup', { call, drain }, {})
+  }
+  callSay(call: string, pcm: string) {
+    return this.rec('call_say', { call, pcm }, {})
+  }
+  callHush(call: string) {
+    return this.rec('call_hush', { call }, {})
   }
   sendText(p: LinkCommands['send_text'][0]) {
     return this.out('send_text', p)

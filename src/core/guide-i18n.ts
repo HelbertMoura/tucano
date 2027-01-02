@@ -135,6 +135,10 @@ export const GUIDE_EN: Record<string, { title: string; summary: string }> = {
     title: 'WhatsApp',
     summary: "The team's WhatsApp numbers: linking by QR code or Meta's official API, choosing which contacts and groups each agent reads and answers, approving sends, the limits and what happens when a message arrives."
   },
+  voz: {
+    title: 'Voice',
+    summary: 'Giving the agents a voice with ElevenLabs: answering with audio on WhatsApp, taking calls and calling contacts, with limits and costs.'
+  },
   'leve-time': {
     title: 'Simple mode with a team',
     summary: 'Simple mode when more people share a Tucano: Conversations (people and groups), Replies, who looks after a group, Home, The whole team, People, Your accounts, Where you signed in, who did what, folders.'

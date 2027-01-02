@@ -38,7 +38,7 @@ const ANA: WhatsAppChat = { id: '5511900000001@s.whatsapp.net', name: 'Ana', pho
 const BIA: WhatsAppChat = { id: '5511900000002@s.whatsapp.net', name: 'Bia', phone: '5511900000002' }
 const FAMILIA: WhatsAppChat = { id: '120363000000000001@g.us', name: 'Família' }
 const number = (access: WhatsAppAccess[] = [], chats: WhatsAppChat[] = []): WhatsAppNumber => ({
-  id: 'n1', name: 'Loja', description: '', kind: 'qr', phone: '5511999990000', status: 'connected', settings: defaultSettings(), access, chats, sentToday: 0, newToday: 0, createdAt: 1
+  id: 'n1', name: 'Loja', description: '', kind: 'qr', phone: '5511999990000', status: 'connected', settings: defaultSettings(), access, chats, sentToday: 0, newToday: 0, callMinutesToday: 0, createdAt: 1
 })
 
 let root: Root

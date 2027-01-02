@@ -9,7 +9,7 @@
 // bad input is a UserError with a sentence, and what arrives from outside is wrapped and logged.
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { rm } from 'node:fs/promises'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { L } from '../../shared/lang'
 import { UserError } from '../../shared/errors'
@@ -25,6 +25,7 @@ import {
   oneAnswerer,
   pausesOnHuman,
   phoneDigits,
+  takesCalls,
   type WhatsAppAccess,
   type WhatsAppChat,
   type WhatsAppNumber,
@@ -43,10 +44,12 @@ import { jidPhone, keep, isPn } from './wire'
 import type { ToolDef } from '../gateway'
 import { PACE, QrDriver, type LinkFactory, type Pace, type QrStatus } from './qr'
 import { WhatsAppStore, type CloudRow, type NumberRow } from './store'
+import type { Speech } from '../speech'
 import { AgentTools, type Runtime, type ToolCtx, type ToolOutcome } from './agent'
+import { Calls, type Caller, type CallsHost } from './calls'
 import { fold, tools as toolDefs } from './tools'
 import { Arrivals, type Inbound } from './inbound'
-import { WhatsAppMedia } from './media'
+import { asVoiceNote, oggSeconds, WhatsAppMedia } from './media'
 
 export { WHATSAPP_TOOL_NAMES, chatKey, lineOf } from './tools'
 export { shortId } from './store'
@@ -74,7 +77,13 @@ export interface WhatsAppDeps {
   relay?: string // the relay's base (hook-relay.ts relayBase)
   relayLink?: (o: RelayLinkOptions) => Pick<RelayLink, 'start' | 'stop' | 'online'>
   relayFetch?: typeof fetch
-  failed?(agentId: string, text: string): void // Meta could not deliver a message an agent sent: its person hears of it
+  failed?(agentId: string, text: string): void // Meta could not deliver a message an agent sent, or it couldn't answer a call: its person hears of it
+  // Voices (src/core/speech). Without them nothing here speaks: no audio messages, no calls.
+  speech?: Speech
+  callers?(): Caller[]
+  team?(): string // the workspace's name, as the voice says it
+  lookUp?: CallsHost['lookUp']
+  call?: Pick<CallsHost, 'show' | 'after'> // a call's line in its agent's conversation, and what the agent hears when it ends
 }
 
 const SUBSCRIBE_WAIT_MS = 10_000 // how long the relay's line may take to open before Meta is told the address
@@ -106,6 +115,7 @@ export class WhatsApp {
   private media: WhatsAppMedia // the files of messages
   private arrivals: Arrivals // what comes in: stored, filed, and turned into wakes
   private agent: AgentTools
+  private calls: Calls
   private hook?: CloudHook // the address Meta calls, made with the first cloud number
   private graph: cloud.Graph
   private badSignatures = new Map<string, number>() // cloud number → POSTs for it in a row that its app secret didn't sign
@@ -127,6 +137,20 @@ export class WhatsApp {
       changed: () => this.changed(),
       fail: (e) => this.fail(e)
     })
+    this.calls = new Calls({
+      store: () => this.store,
+      rt: (id) => this.rt(id),
+      live: (id) => this.runtimes.has(id),
+      callers: () => deps.callers?.() ?? [],
+      ...(deps.speech ? { speech: deps.speech } : {}),
+      team: () => deps.team?.() ?? '',
+      ...(deps.lookUp ? { lookUp: deps.lookUp } : {}),
+      show: (at, card) => deps.call?.show(at, card),
+      after: (at, card) => deps.call?.after(at, card),
+      failed: (agentId, text) => deps.failed?.(agentId, text),
+      changed: () => this.changed(),
+      fail: (e) => this.fail(e)
+    })
     this.agent = new AgentTools({
       store: () => this.store,
       rt: (id) => this.rt(id),
@@ -137,7 +161,10 @@ export class WhatsApp {
       media: this.media,
       artifact: (id) => this.deps.artifact(id),
       speech: (data) => this.arrivals.speech(data),
-      templates: (n, fresh) => this.templates(n.id, fresh)
+      templates: (n, fresh) => this.templates(n.id, fresh),
+      voiceOf: (agentId, text) => this.voiceOf(agentId, text),
+      hasVoice: (agentId) => !!this.voice(agentId),
+      calls: this.calls
     })
     const secrets = deps.secrets
     if (secrets)
@@ -150,6 +177,24 @@ export class WhatsApp {
         handle: (req) => this.webhook(req),
         changed: () => this.changed()
       })
+  }
+
+  // ---------- an agent's voice ----------
+
+  private voice(agentId: string): string | undefined {
+    return this.deps.speech?.connected ? this.deps.callers?.().find((a) => a.id === agentId)?.voice?.id : undefined
+  }
+
+  // Said into a file of its own, which goes as soon as the message is out: the words stay in the conversation.
+  private async voiceOf(agentId: string, text: string): Promise<{ path: string; seconds: number; done(): void }> {
+    const voice = this.voice(agentId)
+    if (!voice) throw new UserError(L('core.whatsapp.agent.youHaveNoVoice'))
+    const data = await asVoiceNote(await this.deps.speech!.say(text, voice))
+    const dir = join(this.deps.dir, 'whatsapp-voice')
+    await mkdir(dir, { recursive: true, mode: 0o700 })
+    const path = join(dir, `${randomUUID()}.ogg`)
+    await writeFile(path, data, { mode: 0o600 })
+    return { path, seconds: oggSeconds(data), done: () => void rm(path, { force: true }).catch((e: unknown) => this.fail(e)) }
   }
 
   private get store(): WhatsAppStore {
@@ -284,6 +329,7 @@ export class WhatsApp {
 
   // Stops every number's program (each keeps its link for the next start). Resolves when they are all gone.
   stop(): Promise<void> {
+    if (this.db && !this.closed) this.calls.clear()
     this.closed = true
     if (this.notify) clearTimeout(this.notify)
     this.notify = undefined
@@ -300,6 +346,7 @@ export class WhatsApp {
   private link(id: string, phone?: string, onlyLinked = false): Promise<void> {
     const r = this.rt(id)
     const old = r.driver
+    this.calls.drop(id)
     const driver: QrDriver = new QrDriver(
       {
         status: (s) => this.onStatus(id, driver, s),
@@ -307,9 +354,10 @@ export class WhatsApp {
           if (this.runtimes.has(id)) this.store.upsertChat(id, c)
         },
         message: (m) => this.arrivals.message(id, m),
-        change: (c) => this.arrivals.change(id, c)
+        change: (c) => this.arrivals.change(id, c),
+        call: (e) => this.calls.event(id, e)
       },
-      { dbPath: this.sessionOf(id), ...(this.deps.link ? { link: this.deps.link } : {}), ...(this.deps.pace ? { pace: this.deps.pace } : {}) }
+      { dbPath: this.sessionOf(id), ...(this.takesCalls(id) ? { calls: true } : {}), ...(this.deps.link ? { link: this.deps.link } : {}), ...(this.deps.pace ? { pace: this.deps.pace } : {}) }
     )
     r.driver = driver
     r.view = { status: 'connecting' }
@@ -322,12 +370,26 @@ export class WhatsApp {
     return run
   }
 
+  // The program is started to take calls only where they can be used: everywhere else it is the one it always was.
+  private takesCalls(id: string): boolean {
+    const n = this.closed ? undefined : this.store.number(id)
+    return !!n && !!this.deps.speech && takesCalls(n.settings)
+  }
+
+  // The link program takes part in calls from its start: with that changed, it is started again on the same link.
+  // Only once it is connected: a number still being linked would lose its code.
+  private matchCalls(id: string): void {
+    const r = this.runtimes.get(id)
+    if (r?.driver && r.view.status === 'connected' && r.driver.takesCalls !== this.takesCalls(id)) void this.link(id, undefined, true).catch((e: unknown) => this.fail(e))
+  }
+
   private onStatus(id: string, driver: QrDriver, s: QrStatus): void {
     const r = this.runtimes.get(id)
     if (!r || r.driver !== driver) return
     try {
       r.view = s
       if (s.phone) this.store.updateNumber(id, { phone: s.phone })
+      if (s.status === 'connected') this.matchCalls(id)
       if (s.status === 'disconnected' && s.error) this.deps.log?.(L('core.whatsapp.index.whatsappANumberDisconnected', { error: s.error }))
     } catch (e) {
       this.fail(e)
@@ -360,6 +422,7 @@ export class WhatsApp {
       chats,
       sentToday: this.store.sentToday(n.id, since),
       newToday: this.store.newToday(n.id, since),
+      callMinutesToday: this.calls.minutesToday(n.id),
       createdAt: n.createdAt
     }
   }
@@ -545,8 +608,15 @@ export class WhatsApp {
     const name = p.name === undefined ? undefined : field(p.name, L('core.whatsapp.index.name'), NAME_MAX, true)
     const description = p.description === undefined ? undefined : field(p.description, L('core.whatsapp.index.description'), DESCRIPTION_MAX, false)
     const settings = p.settings && typeof p.settings === 'object' ? clampSettings({ ...n.settings, ...p.settings }, n.kind) : undefined
+    const calls = !!settings && takesCalls(settings) && !takesCalls(n.settings)
+    // Calls being turned on: the voice has to work before someone rings.
+    if (calls) {
+      if (!this.deps.speech) throw new UserError(L('core.speech.notConnected'))
+      await this.deps.speech.ready()
+    }
     this.store.updateNumber(id, { ...(name !== undefined ? { name } : {}), ...(description !== undefined ? { description } : {}), ...(settings ? { settings } : {}) })
     this.changed()
+    this.matchCalls(id)
     return this.numberView(id)
   }
 
@@ -568,6 +638,7 @@ export class WhatsApp {
         })
       }
       const r = this.runtimes.get(id)
+      this.calls.drop(id)
       this.runtimes.delete(id) // from here on, nothing that number's link says is heard
       this.badSignatures.delete(id)
       this.unopened.delete(id)
@@ -828,8 +899,13 @@ export class WhatsApp {
     }
   }
 
-  tools(): ToolDef[] {
-    return toolDefs()
+  tools(agentId: string): ToolDef[] {
+    return toolDefs({ voice: !!this.voice(agentId), calls: this.calls.mayCall(agentId) })
+  }
+
+  // Whether an agent can answer out loud: a person who sends audio then gets audio back.
+  speaks(agentId: string): boolean {
+    return !!this.voice(agentId)
   }
 
   call(agent: { id: string; name: string }, name: string, args: Record<string, unknown>, ctx?: ToolCtx): Promise<ToolOutcome> {

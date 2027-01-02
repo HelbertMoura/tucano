@@ -77,6 +77,7 @@ import type { RoutineEvent } from './runs'
 import type { ReachRow } from './reach'
 import type { Change, Match, Stretch, Waiting } from './stale'
 import { isWorkplace } from '../shared/workplace'
+import { cleanVoice, type AgentVoice } from '../shared/speech'
 import { isHarnessLevel, type HarnessKey, type HarnessLevel } from '../shared/harness-keys'
 
 const JEV_KEY = 'typesafe:key' // jev.ts's JEV_SECRET: the router's key goes with the general settings
@@ -1039,6 +1040,8 @@ const COLUMNS: [string, string, string][] = [
   ['agents', 'one_at_a_time', 'INTEGER'],
   // Where an agent on a server works (Agent.workplace); unset, it picks.
   ['agents', 'workplace', 'TEXT'],
+  // The voice an agent speaks with (Agent.voice), as JSON: {"id", "name"}; empty: none.
+  ['agents', 'voice', 'TEXT'],
   // What a conversation with the Tuca is about, in a few words: the person has several, one per request.
   ['conversations', 'title', 'TEXT'],
   // What became of an approved call: 'done', 'error' or 'not_run' (src/shared/types.ts).
@@ -1157,6 +1160,15 @@ export function freshSchema(): Shape {
 }
 
 type Row = Record<string, unknown>
+
+function voiceIn(v: unknown): AgentVoice | undefined {
+  if (typeof v !== 'string' || !v) return undefined
+  try {
+    return cleanVoice(JSON.parse(v))
+  } catch {
+    return undefined
+  }
+}
 
 // A stored access back to its shape; anything unreadable is "everything".
 function parseAccess(v: unknown): PersonAccess | undefined {
@@ -1358,7 +1370,7 @@ export class Db {
           UPDATE conversations SET summary = NULL, summary_until = NULL, summary_at = NULL, title = NULL;
           DELETE FROM settings WHERE key IN ('quota', 'codexQuota', 'opencodeQuota', 'accountQuotas', 'telegram', 'accounts');
           UPDATE agents SET account = NULL, fallback_account = NULL, more_reserves = ${RESERVES_NO_ACCOUNT};
-          DELETE FROM secrets WHERE key LIKE 'telegram:%' OR key LIKE 'whatsapp:%' OR key = 'github:proxy-key' OR key LIKE '%:oauth_verifier';
+          DELETE FROM secrets WHERE key LIKE 'telegram:%' OR key LIKE 'whatsapp:%' OR key LIKE 'speech:%' OR key = 'github:proxy-key' OR key LIKE '%:oauth_verifier';
           DELETE FROM connector_accounts WHERE person_id <> (SELECT id FROM people WHERE role = 'owner');
           UPDATE connectors SET node_key = NULL;
           ${NO_NODE_DEVICE}
@@ -1720,6 +1732,7 @@ export class Db {
       ...(r['proactive'] === 0 ? { proactive: false } : {}),
       ...(r['one_at_a_time'] === 1 ? { oneAtATime: true as const } : {}),
       ...(isWorkplace(r['workplace']) ? { workplace: r['workplace'] } : {}),
+      ...(voiceIn(r['voice']) ? { voice: voiceIn(r['voice']) } : {}),
       ...(r['skills_auto'] === 1 ? { skillsAuto: true as const } : {}),
       ...(awaited[str(r['id'])] ? { awaits: awaited[str(r['id'])] } : {}),
       ...(() => {
@@ -1777,7 +1790,7 @@ export class Db {
     this.db.prepare('UPDATE agents SET owner = COALESCE(?, owner, (SELECT id FROM people WHERE role = ?)) WHERE id = ?').run(a.owner ?? null, 'owner', a.id)
     this.db.prepare('UPDATE agents SET skills_auto = ? WHERE id = ?').run(a.skillsAuto ? 1 : null, a.id)
     this.db.prepare('UPDATE agents SET follows_model = ?, follows_limit = ? WHERE id = ?').run(a.followsModel ? 1 : null, a.followsLimit ? 1 : null, a.id)
-    this.db.prepare('UPDATE agents SET workplace = ? WHERE id = ?').run(isWorkplace(a.workplace) ? a.workplace : null, a.id)
+    this.db.prepare('UPDATE agents SET workplace = ?, voice = ? WHERE id = ?').run(isWorkplace(a.workplace) ? a.workplace : null, a.voice ? JSON.stringify(a.voice) : null, a.id)
     this.db.prepare('UPDATE agents SET ask_first = ? WHERE id = ?').run(a.askFirst?.length ? JSON.stringify([...new Set(a.askFirst)]) : null, a.id)
     this.db.prepare('UPDATE agents SET ask_requester = ? WHERE id = ?').run(cleanAskRequester(a.askRequester).length ? JSON.stringify(cleanAskRequester(a.askRequester)) : null, a.id)
     this.db.prepare('UPDATE agents SET reports_to = ?, sector_name = ?, sector_does = ?, entry = ?, proactive = ?, one_at_a_time = ?, avatar_finish = ?, more_reserves = ? WHERE id = ?').run(a.reportsTo || null, a.sectorName || null, a.sectorDoes || null, a.entry ? 1 : null, a.proactive === false ? 0 : null, a.oneAtATime ? 1 : null, a.avatar && a.avatarFinish && AVATAR_FINISHES.includes(a.avatarFinish) ? a.avatarFinish : null, a.fallbackModelId && a.moreReserves?.length ? JSON.stringify(cleanReserves(a.moreReserves)) : null, a.id)

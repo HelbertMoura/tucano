@@ -140,6 +140,7 @@ import { PersonAvatar } from './PersonPicture'
 import { PersonFace } from './leve/team/bits'
 import { AttachButton, AttachedList, DropOverlay, isFile, pastedFiles, touchScreen, MessageDraft, useAttachments, useFileDrop, type Attached } from './Attachments'
 import { AgentAvatar, Icon, type IconName, MeAvatar, ago, ownColor, duration, roughly, time, tokens, usd, useJustEnded } from './ui'
+import { CallLineCard } from './WhatsAppCalls'
 import { WhatsAppBody, WhatsAppTitle } from './WhatsAppApproval'
 import { KeyRequestCard } from './Vault'
 import { ConnectAccountCard, isConnectRequest, ServiceRequestCard } from './ConnectorStore'
@@ -1060,6 +1061,7 @@ export const MessageRow = memo(function MessageRow({ message, grouped, replies, 
 
   if (message.author.kind === 'system') {
     if (message.stop) return <StopNote message={message} />
+    if (message.run?.call) return <CallLineCard message={message} card={message.run.call} />
     // Among people, Leve says it as a quiet line in the middle: no reason, no clock.
     if (among)
       return (

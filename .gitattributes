@@ -7,3 +7,6 @@
 *.icns binary
 *.wav binary
 *.mp3 binary
+*.bin binary
+# Copied from upstream by scripts/meowcaller.mjs.
+native/whatsapp/meowcaller/** linguist-vendored

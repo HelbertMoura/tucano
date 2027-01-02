@@ -23527,6 +23527,51 @@ input.onb-card__name:focus, input.onb-card__role:focus { border-color: var(--acc
   margin: 0;
 }
 
+/* The agents' voices (Voices.tsx): the service's page, and picking one. */
+.vo { display: flex; flex-direction: column; gap: 16px; }
+.vo-head { display: flex; align-items: center; gap: 14px; }
+.vo-head h2 { margin: 0; font-size: 17px; }
+.vo-head p { margin: 3px 0 0; }
+.vo-mark { flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 14px; background: var(--accent-soft); color: var(--accent); }
+.vo-credits { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; max-width: 320px; }
+.vo .cx-sec .hint { padding-inline: 10px; }
+.vo .cx-sec > .lrow.lrow { padding-inline: 10px; }
+.vo-steps { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 6px; list-style: decimal; }
+.vo-steps li::marker { color: var(--text-3); }
+.vo-link { display: inline; padding: 0; color: var(--accent); font: inherit; }
+.vo-key input { min-width: 0; }
+.vo-modal { width: min(520px, calc(100vw - 32px)); }
+.vo-voice .cx-row__text strong { white-space: normal; overflow-wrap: anywhere; }
+.vo-from { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.vo-more { align-self: center; flex: none; margin: 8px 0 4px; }
+.vo-find { display: flex; align-items: center; gap: 8px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-lg); color: var(--text-3); }
+.vo-find:focus-within { border-color: var(--accent); }
+.vo-find input, .vo-find input:focus { flex: 1; min-width: 0; padding: 9px 0; border: 0; background: none; outline: 0; box-shadow: none; }
+.vo-list { display: flex; flex-direction: column; margin-top: 10px; min-height: 220px; max-height: min(420px, 52vh); overflow-y: auto; }
+.vo-voice { display: flex; align-items: center; gap: 12px; padding: 9px 4px; }
+.vo-voice + .vo-voice { border-top: 1px solid var(--border); }
+.vo-play { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--border-strong); background: var(--panel); color: var(--text); transition: var(--transition-ui); }
+.vo-play:hover:not(:disabled) { background: var(--hover); }
+.vo-play:disabled { opacity: 0.35; }
+
+/* A phone call in an agent's conversation (WhatsAppCalls.tsx): a line while it goes, then what was said. */
+.call-card { box-sizing: border-box; width: calc(100% - 94px); max-width: calc(var(--chat-w) - 94px); margin: 8px auto; padding: 11px 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--panel); font-size: 13px; }
+.call-card__head { display: flex; align-items: center; gap: 10px; }
+.call-card__head strong { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.call-card__icon { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--hover); color: var(--text-2); }
+.call-card.is-live .call-card__icon { background: var(--ok); color: var(--on-solid); }
+.call-card.is-failed .call-card__icon { color: var(--danger); }
+.call-card__error { margin: 8px 0 0 38px; color: var(--text-2); }
+.call-card__now, .call-card__notes, .call-card__said { margin: 8px 0 0 38px; }
+.call-card__notes ul { margin: 4px 0 0; padding-left: 18px; }
+.call-card__said summary { cursor: pointer; color: var(--text-2); font-size: 12.5px; }
+.call-said { margin: 6px 0 0; color: var(--text-2); overflow-wrap: anywhere; }
+.call-said b { color: var(--text); font-weight: 600; }
+@media (max-width: 720px) {
+  .call-card { width: calc(100% - 32px); }
+  .call-card__error, .call-card__now, .call-card__notes, .call-card__said { margin-left: 0; }
+}
+
 /* A question asked from the screen (Tucano na tela): where it came from, over what was asked. */
 .msg__screen {
   display: inline-flex;

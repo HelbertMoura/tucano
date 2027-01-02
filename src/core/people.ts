@@ -514,7 +514,8 @@ export class People {
       case 'wiki':
       case 'docs': // a signal only: each page reads docs() again and gets what it may see
         return event
-      // A number's state (its link code among it) is the admins' to read.
+      // A number's state (its link code among it) is the admins' to read, and so is the voice service's.
+      case 'speech':
       case 'whatsapp':
         return isAdmin(person) ? event : undefined
       default: {

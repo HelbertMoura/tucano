@@ -4,7 +4,7 @@
 its stdin and stdout. The TypeScript client is `src/core/whatsapp/link.ts`.
 
 ```
-tucano-whatsapp -db <path> [-log-level debug|info|warn|error|none] [-device-name Tucano]
+tucano-whatsapp -db <path> [-log-level debug|info|warn|error|none] [-device-name Tucano] [-calls]
 tucano-whatsapp -version
 ```
 
@@ -14,6 +14,8 @@ tucano-whatsapp -version
 - `-log-level`: defaults to `warn`. Logs go to **stderr** only. At `debug`, whatsmeow can log
   message contents.
 - `-device-name`: the name the phone shows under "Linked devices".
+- `-calls`: take part in voice calls (see [Calls](#calls)). Without it nothing about calls is hooked
+  into the connection, no `call` event is sent, and a call only rings on the phone.
 
 ## Framing
 
@@ -157,6 +159,25 @@ phone's address book (`name`), profile names (`pushName`), business names, and h
 conversations (`name`, `lastAt`). A group's event has only `name` and `lastAt`: it comes from history,
 from joining it and from someone renaming it. Merge them by `chat`. A saved `name` wins over `pushName`.
 
+### Calls
+
+Only with `-calls`, and only one-to-one audio calls. A group or video call is left to the phone: no
+event is sent and nothing is answered.
+
+```json
+{"event":"call","call":"A1B2…","chat":"5511911112222@s.whatsapp.net","phone":"5511911112222","at":1765000000000}
+{"event":"call_state","call":"A1B2…","state":"active"}
+{"event":"call_audio","call":"A1B2…","pcm":"<base64>"}
+{"event":"call_state","call":"A1B2…","state":"ended","reason":"hangup"}
+```
+
+- `call`: someone is calling. It rings on the phone too, until `call_answer`, or until it ends
+  because someone picked up on the phone or the caller gave up.
+- `call_state`: `active` when sound goes both ways, `ended` exactly once for every call, whoever ended
+  it. `reason` is for logs (`hangup`, `rejected`, `accepted_elsewhere`, `connection`, …).
+- `call_audio`: what the other side says, in order: 16 kHz mono 16-bit little-endian PCM, 60 ms at a
+  time.
+
 ## Commands
 
 | cmd | fields | result |
@@ -168,7 +189,7 @@ from joining it and from someone renaming it. Merge them by `chat`. A saved `nam
 | `logout` | — | `{told}`. Unlinks: tells WhatsApp when connected (`told: true`) and erases the keys either way. |
 | `shutdown` | — | `{}`. Then the process exits with code 0. |
 | `send_text` | `chat`, `text`, `reply?` | `{messageId, at}` |
-| `send_file` | `chat`, `path`, `kind`, `mime`, `fileName?`, `caption?`, `voice?`, `reply?` | `{messageId, at}` |
+| `send_file` | `chat`, `path`, `kind`, `mime`, `fileName?`, `caption?`, `voice?`, `seconds?`, `reply?` | `{messageId, at}` |
 | `send_poll` | `chat`, `name`, `options[]`, `selectableCount` | `{messageId, at}` |
 | `react` | `chat`, `target: {id, fromMe, author?}`, `emoji` | `{messageId, at}`. `emoji: ""` takes the reaction back. |
 | `edit` | `chat`, `target`, `text` | `{messageId, at}`. Only for this number's own messages (WhatsApp allows about 20 min). |
@@ -180,6 +201,11 @@ from joining it and from someone renaming it. Merge them by `chat`. A saved `nam
 | `check_phone` | `phone` | `{exists, chat?, phone?}`. Whether the number is on WhatsApp, and its chat id. |
 | `contacts` | — | `{contacts: [{chat, phone?, name?, pushName?, businessName?}]}`. Read from the database, so it works without a connection once linked. |
 | `contact` | `chat` | `{contact: {…} | null}` |
+| `call_place` | `chat` | `{call}`. Calls a person. It rings there until `active` or `ended`; the core decides how long to wait. |
+| `call_answer` | `call` | `{}` |
+| `call_hangup` | `call`, `drain?` | `{}`. `drain: true` first waits (up to 20 s) for what is still being played. |
+| `call_say` | `call`, `pcm` | `{}`. Sound to play, in the format of `call_audio`, any length. It can come faster than it is heard: up to 5 minutes wait in line (`too_large` past that). Send one after the other's response, or they may swap places. |
+| `call_hush` | `call` | `{}`. Drops what wasn't played yet. |
 | `groups` | — | `{groups: [{chat, name?}]}`. The groups this number is in, asked of WhatsApp. A community is left out; its groups are listed. |
 
 Details:
@@ -190,7 +216,7 @@ Details:
 - `send_file`: `path` must be absolute. The file must be non-empty and at most 100 MB (the core
   enforces its own, lower, limit). `kind` is `image | video | audio | document`. An audio whose
   mime contains `ogg` or `opus` goes as a voice note (`audio/ogg; codecs=opus`) unless
-  `voice: false`. Documents use `fileName`, or else the path's base name. `caption` is ignored for
+  `voice: false`. `seconds` is the length WhatsApp shows for it. Documents use `fileName`, or else the path's base name. `caption` is ignored for
   audio.
 - `send_poll`: the question is required, with 2 to 12 different options. `selectableCount` is
   clamped to between 1 and the number of options.

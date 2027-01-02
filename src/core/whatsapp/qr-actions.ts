@@ -16,7 +16,7 @@ import { keep } from './wire'
 export interface Outgoing {
   text?: string
   quoted?: { id: string; fromMe: boolean; author?: string; text: string }
-  file?: { path: string; mime: string; name: string; kind: 'image' | 'audio' | 'document' | 'video' } // `path`: absolute, read by the program
+  file?: { path: string; mime: string; name: string; kind: 'image' | 'audio' | 'document' | 'video'; seconds?: number } // `path`: absolute, read by the program; `seconds`: an audio's length, shown on it
   poll?: { name: string; values: string[]; selectableCount: number }
   template?: { name: string; language: string; variables: string[]; names: string[] } // a cloud number only: one of Meta's approved templates
 }
@@ -38,9 +38,9 @@ export function requestOf(out: Outgoing, chat: string): SendRequest {
     return { cmd: 'send_poll', params: { chat, name: out.poll.name.trim(), options, selectableCount: Math.min(options.length, Math.max(1, Math.round(out.poll.selectableCount) || 1)) } }
   }
   if (out.file) {
-    const { path, mime, name, kind } = out.file
+    const { path, mime, name, kind, seconds } = out.file
     // An ogg/opus audio goes as a voice note (the program decides that from the type); an audio has no caption.
-    return { cmd: 'send_file', params: { chat, path, kind, mime, fileName: name, ...(kind !== 'audio' && text.trim() ? { caption: text } : {}), ...reply } }
+    return { cmd: 'send_file', params: { chat, path, kind, mime, fileName: name, ...(seconds ? { seconds } : {}), ...(kind !== 'audio' && text.trim() ? { caption: text } : {}), ...reply } }
   }
   if (!text.trim()) throw new UserError(L('core.whatsapp.qrActions.thereIsNothingToSend'))
   if (text.length > MAX_TEXT) throw new UserError(L('core.whatsapp.qrActions.messageIsTooLongForWhatsapp'))

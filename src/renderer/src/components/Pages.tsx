@@ -90,6 +90,8 @@ import {
 } from '../store'
 import { AdminOnly, OpenInAppButton } from './People'
 import { AgentWhatsApp } from './WhatsAppAgent'
+import { AgentVoiceSection } from './Voices'
+import type { AgentVoice } from '../../../shared/speech'
 import { voiceRefusal } from '../../../shared/voice'
 import { captchaAsked, computerOfRule, kindOfRule, toolAsks } from '../../../shared/always'
 import { ACTION_KINDS, actionHint, actionMode, AUTONOMY_LEVELS, autonomyHint, autonomyLabel, COMPUTADOR, guardOf, kindLabel, modeLabel, shellActions, type ActionKind, type ActionMode, type ActionRules, type Autonomy, type Policy } from '../../../shared/actions'
@@ -979,6 +981,9 @@ export function AgentPage({ id, draft: proposed, fromMessage, onClose }: { id?: 
               </Row>
             </AgentSkills>
           )}
+
+          {/* Its voice: admin-only calls too. null takes it away (an absent one keeps what is stored). */}
+          {!isNew && admin && pane('canais') && existing && !existing.deleted && isTeam(existing) && <AgentVoiceSection agent={existing} voice={draft.voice} onChange={(v) => patch({ voice: v as AgentVoice | undefined }, true)} />}
 
           {/* Where it answers on WhatsApp: read and saved through admin-only calls, so only an admin sees it. */}
           {!isNew && admin && pane('canais') && existing && !existing.deleted && isTeam(existing) && <AgentWhatsApp agent={existing} />}

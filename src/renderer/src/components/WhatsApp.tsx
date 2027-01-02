@@ -10,6 +10,7 @@ import { Card } from './Pages'
 import { Qr } from './People'
 import { AddNumber, ChatPicker } from './WhatsAppAdd'
 import { CloudCard } from './WhatsAppCloud'
+import { CallsCard } from './WhatsAppCalls'
 import { AccessCard, BanRisk, DraftText, InboundCard, LimitsCard, StatusTag, WaIcon, errText, phoneText } from './WhatsAppParts'
 import { AgentAvatar, Icon } from './ui'
 
@@ -340,6 +341,7 @@ function NumberScreen({ n, agents, replace, reload, loadError, onBack }: {
       <AccessCard n={n} agents={agents} onAccess={(edit) => go(setAccess(edit))} onPick={setPickFor} onRevoke={revoke} />
       <InboundCard n={n} onSettings={settings} />
       <LimitsCard n={n} onSettings={settings} />
+      {n.kind !== 'cloud' && <CallsCard n={n} agents={agents} onSettings={settings} />}
 
       <Card title={L('ui.whatsApp.removeNumber')} lead={L('ui.whatsApp.disconnectsThePhoneAndDeletes')}>
         <button className="btn btn--danger" disabled={busy === 'remove'} onClick={() => void remove()}>

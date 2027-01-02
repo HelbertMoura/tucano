@@ -50,6 +50,21 @@ export class FakeLink implements Link {
     this.log.push(`logged out ${this.name}`)
     return this.rec('logout', {}, { told: true })
   }
+  callPlace(chat: string) {
+    return this.rec('call_place', { chat }, 'OUTCALL')
+  }
+  callAnswer(call: string) {
+    return this.rec('call_answer', { call }, {})
+  }
+  callHangup(call: string, drain = false) {
+    return this.rec('call_hangup', { call, drain }, {})
+  }
+  callSay(call: string, pcm: string) {
+    return this.rec('call_say', { call, pcm }, {})
+  }
+  callHush(call: string) {
+    return this.rec('call_hush', { call }, {})
+  }
   sendText(p: LinkCommands['send_text'][0]) {
     return this.out('send_text', p)
   }

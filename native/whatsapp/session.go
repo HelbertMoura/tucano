@@ -101,6 +101,9 @@ type Session struct {
 	cli      *whatsmeow.Client
 	state    string
 	qrCancel context.CancelFunc
+	calls    *callBook // this connection's voice calls; nil with calls off
+
+	withCalls bool // the program was started to take calls (-calls)
 
 	sent    *recentSet
 	offline atomic.Bool
@@ -131,6 +134,13 @@ func (s *Session) setState(cli *whatsmeow.Client, state string) bool {
 	}
 	s.state = state
 	return true
+}
+
+// book: the calls of the connection that is open now, if this program takes calls.
+func (s *Session) book() *callBook {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.calls
 }
 
 // live returns the client when it is connected and logged in.
@@ -190,6 +200,10 @@ func (s *Session) Connect(phone string, onlyLinked bool) (ConnectResult, error) 
 		return true
 	}
 	cli.AddEventHandler(func(evt any) { s.onEvent(cli, evt) })
+	if s.withCalls {
+		r := lidResolver{ctx: s.root, dev: dev}
+		s.calls = openCalls(cli, s.emit, func(j types.JID) types.JID { return canonical(r, j, types.EmptyJID) }, s.log.Warnf)
+	}
 	s.cli = cli
 	s.state = stateConnecting
 	if !linked {
@@ -220,10 +234,13 @@ func (s *Session) dropLocked() {
 		s.qrCancel()
 		s.qrCancel = nil
 	}
+	calls := s.calls
+	s.calls = nil
 	if cli := s.cli; cli != nil {
 		s.cli = nil
 		go func() {
 			defer s.guard(cli, "closing a connection", false)
+			calls.drop()
 			cli.RemoveEventHandlers()
 			cli.Disconnect()
 		}()
@@ -347,8 +364,8 @@ func (s *Session) Status(ctx context.Context) StatusResult {
 // Close ends everything (the program is stopping).
 func (s *Session) Close() {
 	s.mu.Lock()
-	cli := s.cli
-	s.cli = nil
+	cli, calls := s.cli, s.calls
+	s.cli, s.calls = nil, nil
 	if s.qrCancel != nil {
 		s.qrCancel()
 		s.qrCancel = nil
@@ -356,6 +373,7 @@ func (s *Session) Close() {
 	s.state = stateDisconnected
 	s.mu.Unlock()
 	if cli != nil {
+		calls.drop()
 		cli.RemoveEventHandlers()
 		cli.Disconnect()
 	}

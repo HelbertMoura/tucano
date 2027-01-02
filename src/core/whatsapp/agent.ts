@@ -5,6 +5,7 @@ import { L } from '../../shared/lang'
 import { UserError } from '../../shared/errors'
 import { ALL_CHATS, accessFor, dayStart, isGroupChat, judgeSend, MAX_TEXT, phoneChat, phoneDigits, windowOpen, type SendVerdict, type WhatsAppChat, type WhatsAppNumber, type WhatsAppTemplate } from '../../shared/whatsapp'
 import { fill, preview } from './cloud'
+import type { Calls } from './calls'
 import { describePlan, Extras, notConnected, type Plan, type Spec, type TemplatePick } from './extras'
 import type { WhatsAppMedia } from './media'
 import type { CloudNumber } from './cloud-number'
@@ -14,6 +15,8 @@ import { chatKey, fold, linesOf, listOf, neverSends, OutsideError, pick, pollOf,
 
 const TEMPLATE_VAR_MAX = 1_000
 const TEMPLATES_LISTED = 12
+const CALL_REASON_MAX = 600
+const CALL_FIRST_MAX = 300
 
 export interface ToolOutcome {
   text: string
@@ -61,6 +64,10 @@ export interface Host {
   artifact(id: string): { path: string; name: string } | undefined // a file of a conversation, by id
   speech(data: Buffer): Promise<string | undefined> // an audio's words, when dictation and ffmpeg are there
   templates(n: NumberRow, fresh?: boolean): Promise<WhatsAppTemplate[]> // a cloud number's approved templates (`fresh`: asked of Meta now)
+  // The agent's words as an audio file, made now; `done` deletes it. UserError when it has no voice.
+  voiceOf(agentId: string, text: string): Promise<{ path: string; seconds: number; done(): void }>
+  hasVoice(agentId: string): boolean
+  calls: Calls
 }
 
 interface Target {
@@ -176,14 +183,17 @@ export class AgentTools {
       // Read before the send: a conversation nobody had written in yet is a new one for the day's limit, even after they answer.
       const first = !isGroupChat(target.id) && this.h.store().chat(n.id, target.id)?.inboundAt === undefined
       let id: string
+      let said: Awaited<ReturnType<Host['voiceOf']>> | undefined
       try {
-        if (r.cloud && r.view.status === 'connected') id = await r.cloud.send(target.id, this.extras.outgoing(plan), still)
-        else if (!r.driver || r.view.status !== 'connected') throw notConnected()
-        else id = await r.driver.send(target.id, this.extras.outgoing(plan), still)
+        if (r.view.status !== 'connected' || !(r.cloud ?? r.driver)) throw notConnected()
+        if (plan.audio) said = await this.h.voiceOf(agentId, plan.text)
+        id = await (r.cloud ?? r.driver)!.send(target.id, this.extras.outgoing(plan, said), still)
       } catch (e) {
         // Not confirmed in time: it may have left, so it is kept (it counts toward the limits) and the agent is still told not to resend.
         if (e instanceof Unconfirmed) this.record(n, agentId, target, e.id, plan, first)
         throw e
+      } finally {
+        said?.done()
       }
       // The message has left: from here on, a failure is logged, never reported to the agent as a failed send.
       this.record(n, agentId, target, id, plan, first)
@@ -244,7 +254,8 @@ export class AgentTools {
       whatsapp_send: L('core.whatsapp.agent.sendOnWhatsapp'),
       whatsapp_media: L('core.whatsapp.agent.seeAWhatsappFile'),
       whatsapp_react: L('core.whatsapp.agent.reactOnWhatsapp'),
-      whatsapp_edit: L('core.whatsapp.agent.fixOnWhatsapp')
+      whatsapp_edit: L('core.whatsapp.agent.fixOnWhatsapp'),
+      whatsapp_call: L('core.whatsapp.agent.callOnWhatsapp')
     }
     const label = labels[name] ?? L('core.whatsapp.agent.seeWhatsappConversations')
     const a = args && typeof args === 'object' ? args : {}
@@ -258,6 +269,7 @@ export class AgentTools {
       if (name === 'whatsapp_media') return from(await this.extras.media(agent.id, a, label, scope))
       if (name === 'whatsapp_react') return from(await this.extras.react(agent.id, a, label, scope, ctx?.hold))
       if (name === 'whatsapp_edit') return from(await this.extras.correct(agent.id, a, label, scope, ctx?.hold))
+      if (name === 'whatsapp_call') return from(this.callTool(agent.id, a, label, ctx, scope))
       return { text: L('core.whatsapp.agent.thatWhatsappToolDoesntExist'), isError: true, step: { label, detail: name } }
     } catch (e) {
       if (!(e instanceof UserError)) this.h.fail(e)
@@ -336,7 +348,7 @@ export class AgentTools {
     if (fileName && !file) throw new UserError(L('core.whatsapp.agent.iCouldntFindTheFileNameOnly', { fileName }))
     const poll = pollOf(args['poll'])
     const replyId = str(args['reply_to'])
-    return { text: typeof args['text'] === 'string' ? args['text'] : '', ...(replyId ? { replyId } : {}), ...(file ? { file } : {}), ...(poll ? { poll } : {}) }
+    return { text: typeof args['text'] === 'string' ? args['text'] : '', ...(args['audio'] === true ? { audio: true } : {}), ...(replyId ? { replyId } : {}), ...(file ? { file } : {}), ...(poll ? { poll } : {}) }
   }
 
   // The `template` argument, read for its type: undefined when there is none.
@@ -370,6 +382,7 @@ export class AgentTools {
     const early = this.judge(n, agentId, target.id, spec.text || spec.file?.name || spec.poll?.question || raw?.name || '', !!raw)
     if (!early.ok) return { text: await this.refusalFor(n, target.name, early.why), isError: true, step }
     spec = await this.withTemplate(n, spec, raw)
+    if (spec.audio && !this.h.hasVoice(agentId)) throw new UserError(L('core.whatsapp.agent.youHaveNoVoice'))
     const plan = this.extras.plan(n, target, spec)
     const v = this.judge(n, agentId, target.id, plan.judged, !!plan.template)
     if (!v.ok) return { text: await this.refusalFor(n, target.name, v.why), isError: true, step }
@@ -391,6 +404,7 @@ export class AgentTools {
           ...(plan.reply ? { reply_to: { id: plan.reply.id, text: snippet(plan.reply.text, 120) } } : {}),
           ...(plan.file ? { file: { id: plan.file.id, name: plan.file.name } } : {}),
           ...(plan.poll ? { poll: plan.poll } : {}),
+          ...(plan.audio ? { audio: true } : {}),
           // What the card shows of a template, and what it was at Meta then: the yes sends only that.
           ...(plan.template
             ? { template: { name: plan.template.name, language: plan.template.language, variables: plan.template.variables, body: plan.template.body, ...(plan.template.header ? { header: plan.template.header } : {}), ...(plan.template.footer ? { footer: plan.template.footer } : {}), ...(plan.template.buttons ? { buttons: plan.template.buttons } : {}), ...(plan.template.hash ? { hash: plan.template.hash } : {}) } }
@@ -404,6 +418,37 @@ export class AgentTools {
     return { text: await this.deliver(n, agentId, target, plan, false), step }
   }
 
+  // Calling someone always waits for a person, whatever the conversation's rule: a call can't be read before it goes.
+  private callTool(agentId: string, args: Record<string, unknown>, label: string, ctx: ToolCtx | undefined, scope: Scope): ToolOutcome {
+    const n = this.pickNumber(agentId, str(args['number']))
+    const query = str(args['chat'])
+    if (!query) throw new UserError(L('core.whatsapp.agent.sayWhoToCall'))
+    const chat = pick(this.usable(n, agentId), query, 'chat', true)
+    scope.chat = chatKey(n.id, chat.id)
+    const step = { label, detail: `${n.name} · ${chat.name}` }
+    const reason = str(args['reason']).slice(0, CALL_REASON_MAX)
+    const first = str(args['first']).slice(0, CALL_FIRST_MAX)
+    if (!reason) throw new UserError(L('core.whatsapp.agent.sayWhyToCall'))
+    const no = this.h.calls.refusal(n, agentId, chat.id)
+    if (no) return { text: no, isError: true, step }
+    if (ctx?.hold?.(n.id, chat.id) === 'off') return { text: neverSends(), isError: true, step }
+    return {
+      text: L('core.whatsapp.agent.callWaitsForAPerson'),
+      step,
+      approval: { args: { number_id: n.id, number: n.name, chat_id: chat.id, chat: chat.name, reason, ...(first ? { first } : {}) }, why: L('core.whatsapp.agent.callNameFromNumber', { name: chat.name, number: n.name }), detail: reason }
+    }
+  }
+
+  // The call a person approved: access, limits and the connection are checked again now.
+  private async approvedCall(agentId: string, args: Record<string, unknown>): Promise<string> {
+    const n = this.h.store().number(str(args['number_id']))
+    if (!n) throw new UserError(L('core.whatsapp.agent.thatWhatsappNumberNoLonger'))
+    const id = str(args['chat_id'])
+    const chat = this.h.store().chat(n.id, id) ?? { id, name: str(args['chat']) || id }
+    await this.h.calls.place(n, agentId, chat, { reason: str(args['reason']), ...(str(args['first']) ? { first: str(args['first']) } : {}) })
+    return L('core.whatsapp.agent.callingName', { name: chat.name })
+  }
+
   // What was approved, read back from the stored arguments (the file is found again by its id: it may be gone).
   private specOfApproval(args: Record<string, unknown>): Spec {
     const poll = pollOf(args['poll'])
@@ -413,6 +458,7 @@ export class AgentTools {
     const reply = args['reply_to'] && typeof args['reply_to'] === 'object' ? str((args['reply_to'] as Record<string, unknown>)['id']) : ''
     return {
       text: typeof args['text'] === 'string' ? args['text'] : '',
+      ...(args['audio'] === true ? { audio: true } : {}),
       ...(reply ? { replyId: reply } : {}),
       ...(file && found ? { file: { id: str(file['id']), name: found.name, path: found.path } } : {}),
       ...(poll ? { poll } : {})
@@ -424,6 +470,7 @@ export class AgentTools {
     try {
       if (tool === 'whatsapp_edit') return { ok: true, text: await this.extras.approvedEdit(agentId, args) }
       if (tool === 'whatsapp_react') return { ok: true, text: await this.extras.approvedReact(agentId, args) }
+      if (tool === 'whatsapp_call') return { ok: true, text: await this.approvedCall(agentId, args) }
       const n = this.h.store().number(str(args['number_id']))
       if (!n) return { ok: false, text: L('core.whatsapp.agent.thatWhatsappNumberNoLonger') }
       const id = str(args['chat_id'])
@@ -486,6 +533,7 @@ export class AgentTools {
       const emoji = str(args['emoji'])
       return emoji ? L('core.whatsapp.agent.reactWithEmojiToAMessage', { emoji, chat, number }) : L('core.whatsapp.agent.takeBackTheReactionToAMessage', { chat, number })
     }
+    if (tool === 'whatsapp_call') return L('core.whatsapp.agent.callChatFrom', { chat, number, reason: snippet(str(args['reason']), 120) })
     const text = typeof args['text'] === 'string' ? args['text'].trim() : ''
     const file = args['file'] && typeof args['file'] === 'object' ? str((args['file'] as Record<string, unknown>)['name']) : ''
     const poll = args['poll'] && typeof args['poll'] === 'object' ? str((args['poll'] as Record<string, unknown>)['question']) : ''

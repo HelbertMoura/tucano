@@ -40,6 +40,15 @@ export function WhatsAppTitle({ approval, agent }: { approval: Approval; agent: 
     )
   }
 
+  if (approval.tool === 'whatsapp_call') {
+    return (
+      <>
+        {agent} {L('ui.whatsAppApproval.wantsToCall')} {who ?? L('ui.whatsAppApproval.someone')}
+        {where}
+      </>
+    )
+  }
+
   if (approval.tool === 'whatsapp_send') {
     const kind = rec(a['poll']) ? 'poll' : rec(a['file']) ? 'file' : rec(a['reply_to']) ? 'reply' : 'text'
     const target = (words: ReactNode, noTarget: string): ReactNode =>
@@ -154,6 +163,7 @@ function SendBody({ a }: { a: Args }): ReactNode {
                   <span className="wa-file__name">{fileName || L('ui.whatsAppApproval.file')}</span>
                 </span>
               )}
+              {a['audio'] === true && <span className="wa-poll__label"><Icon name="mic" size={13} />{L('ui.whatsAppApproval.goesAsAudio')}</span>}
               {text}
             </>
           )}
@@ -194,10 +204,30 @@ function ReactBody({ a }: { a: Args }): ReactNode {
   )
 }
 
+// A call can't be read before it goes: what it is for, and the first thing that will be said.
+function CallBody({ a }: { a: Args }): ReactNode {
+  const reason = str(a['reason'])
+  const first = str(a['first'])
+  if (!reason) return <Plain />
+  return (
+    <div className="wa-send wa-edit">
+      <span className="wa-edit__label">{L('ui.whatsAppApproval.whyItCalls')}</span>
+      <p className="wa-plain">{reason}</p>
+      {first && (
+        <>
+          <span className="wa-edit__label">{L('ui.whatsAppApproval.saysFirst')}</span>
+          <div className="wa-bubble">{first}</div>
+        </>
+      )}
+    </div>
+  )
+}
+
 export function WhatsAppBody({ approval }: { approval: Approval }): ReactNode {
   const a = rec(approval.args) ?? {}
   if (approval.tool === 'whatsapp_edit') return <EditBody a={a} />
   if (approval.tool === 'whatsapp_react') return <ReactBody a={a} />
+  if (approval.tool === 'whatsapp_call') return <CallBody a={a} />
   if (approval.tool === 'whatsapp_send') return <SendBody a={a} />
   return <Plain />
 }

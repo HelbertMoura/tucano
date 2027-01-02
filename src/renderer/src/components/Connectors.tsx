@@ -20,6 +20,7 @@ import { Modal } from './Modal'
 import { ComputerAgents, Field, LEVELS, MyComputers, Toggle } from './Pages'
 import { AdminOnly } from './People'
 import { Select } from './Select'
+import { VoiceIcon, VoicesPage } from './Voices'
 import { AgentAvatar, Icon } from './ui'
 
 // ---------- the window ----------
@@ -51,7 +52,7 @@ const ASKS: Record<string, () => string[]> = {
   stripe: () => [L('ui.connectors.askStripe1'), L('ui.connectors.askStripe2')]
 }
 
-type Place = { at: 'home' } | { at: 'added'; agent?: string } | { at: 'one'; id: string } | { at: 'computer' }
+type Place = { at: 'home' } | { at: 'added'; agent?: string } | { at: 'one'; id: string } | { at: 'computer' } | { at: 'voices' }
 
 // One of the team's that stopped, or never got its sign-in: what "Precisa de você" gathers.
 const stopped = (c: Connector): boolean => !isPersonal(c) && !nodeOf(c.url) && (c.status === 'needs_auth' || c.status === 'error')
@@ -97,7 +98,7 @@ function Connectors({ behind, onClose }: { behind?: View; onClose?: () => void }
 
 function ForAdmins({ behind, close }: { behind?: View; close: ReactNode }): ReactNode {
   const asked = useStore((s) => (s.view?.kind === 'connectors' ? s.view.open : undefined))
-  const [stack, setStack] = useState<Place[]>(() => [{ at: 'home' }, ...(asked ? [{ at: 'one' as const, id: asked }] : [])])
+  const [stack, setStack] = useState<Place[]>(() => [{ at: 'home' }, ...(asked === 'voices' ? [{ at: 'voices' as const }] : asked ? [{ at: 'one' as const, id: asked }] : [])])
   const [flow, setFlow] = useState<string | null>(null) // a connector just added: its sign-in, then who uses it
   const [extra, setExtra] = useState<'own' | 'import' | null>(null)
   const place = stack.at(-1)!
@@ -128,14 +129,14 @@ function ForAdmins({ behind, close }: { behind?: View; close: ReactNode }): Reac
   return (
     <div className="cx">
       {place.at === 'home' ? (
-        <Storefront shop={shop} body={body} close={close} onOpen={(id) => go({ at: 'one', id })} onAdded={() => go({ at: 'added' })} onComputer={() => go({ at: 'computer' })} onExtra={setExtra} />
+        <Storefront shop={shop} body={body} close={close} onOpen={(id) => go({ at: 'one', id })} onAdded={() => go({ at: 'added' })} onComputer={() => go({ at: 'computer' })} onVoices={() => go({ at: 'voices' })} onExtra={setExtra} />
       ) : (
         <>
           <header className="cx-head cx-head--sub">
             <button type="button" className="icon-btn" aria-label={L('ui.connectors.back')} title={L('ui.connectors.back')} onClick={back}>
               <Icon name="chevronBack" size={16} />
             </button>
-            <h1>{place.at === 'added' ? L('ui.connectors.added') : place.at === 'computer' ? L('ui.pages.yourComputer') : ''}</h1>
+            <h1>{place.at === 'added' ? L('ui.connectors.added') : place.at === 'computer' ? L('ui.pages.yourComputer') : place.at === 'voices' ? L('ui.voices.voices') : ''}</h1>
             {close}
           </header>
           <div className="cx-body cx-body--narrow" ref={body} key={stack.length}>
@@ -143,6 +144,8 @@ function ForAdmins({ behind, close }: { behind?: View; close: ReactNode }): Reac
               <Added agent={place.agent} onAgent={(agent) => setStack([...stack.slice(0, -1), { at: 'added', ...(agent ? { agent } : {}) }])} onOpen={(id) => go({ at: 'one', id })} onBrowse={back} />
             ) : place.at === 'computer' ? (
               <MyComputers />
+            ) : place.at === 'voices' ? (
+              <VoicesPage />
             ) : (
               <OpenConnector id={place.id} onClose={back} />
             )}
@@ -288,7 +291,7 @@ type Shop = ReturnType<typeof useCatalogConnect>
 
 // The store: what's popular, a few of each kind, one category, or what a search finds. A service already here shows
 // how it is instead of Connect, in its place.
-function Storefront({ shop, body, close, onOpen, onAdded, onComputer, onExtra }: { shop: Shop; body: React.RefObject<HTMLDivElement | null>; close: ReactNode; onOpen: (id: string) => void; onAdded: () => void; onComputer: () => void; onExtra: (what: 'own' | 'import') => void }): ReactNode {
+function Storefront({ shop, body, close, onOpen, onAdded, onComputer, onVoices, onExtra }: { shop: Shop; body: React.RefObject<HTMLDivElement | null>; close: ReactNode; onOpen: (id: string) => void; onAdded: () => void; onComputer: () => void; onVoices: () => void; onExtra: (what: 'own' | 'import') => void }): ReactNode {
   const connectors = useStore((s) => s.connectors)
   const [query, setQuery] = useState('')
   const [only, setOnly] = useState<CatalogCategory | null>(null)
@@ -319,10 +322,16 @@ function Storefront({ shop, body, close, onOpen, onAdded, onComputer, onExtra }:
       {arrow}
     </Row>
   )
+  const voices = (
+    <Row key="voices" tile={<span className="catalog__logo catalog__logo--own cx-tile"><VoiceIcon size={19} /></span>} name="ElevenLabs" about={L('ui.voices.about')} open={onVoices}>
+      {arrow}
+    </Row>
+  )
   const words = fold(query)
   // Added by hand, they are in no catalog: a search finds them by name.
   const byHand = words ? connectors.filter((c) => !entryOf(c) && fold(c.name).includes(words)) : []
   const found = words ? searchCatalog(query) : only ? CATALOG.filter((e) => e.category === only).sort((a, b) => a.name.localeCompare(b.name)) : []
+  const showsVoices = !!words && fold(`ElevenLabs ${L('ui.voices.voices')} ${L('ui.voices.about')}`).includes(words)
   const showsComputer = !!words && fold(`${L('ui.pages.yourComputer')} ${L('ui.connectors.computerAbout')}`).includes(words)
   return (
     <>
@@ -366,9 +375,10 @@ function Storefront({ shop, body, close, onOpen, onAdded, onComputer, onExtra }:
               ) : (
                 <p className="muted small cx-note">{L('ui.connectorStore.googleAsksForAnAppOfYour')}</p>
               ))}
-            {found.length + byHand.length > 0 || showsComputer ? (
+            {found.length + byHand.length > 0 || showsComputer || showsVoices ? (
               <div className="cx-grid">
                 {showsComputer && computer}
+                {showsVoices && voices}
                 {byHand.map((c) => (
                   <AddedRow key={c.id} c={c} onOpen={onOpen} />
                 ))}
@@ -389,6 +399,10 @@ function Storefront({ shop, body, close, onOpen, onAdded, onComputer, onExtra }:
                 {entries(server ? POPULAR.slice(0, 5) : POPULAR).map(row)}
                 {computer}
               </div>
+            </section>
+            <section className="cx-sec">
+              <h2>{L('ui.voices.voices')}</h2>
+              <div className="cx-grid">{voices}</div>
             </section>
             {PICKS.map(([cat, ids]) => (
               <section key={cat} className="cx-sec">
