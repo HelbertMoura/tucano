@@ -19441,7 +19441,29 @@
         }
       },
       "shouldTranslate": false
-    }
+    },
+    "Abre o comando por voz para falar com um agente": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Opens voice command to talk to an agent"}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "Abre o comando por voz para falar com um agente"}}}},
+    "Offline": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Offline"}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "Offline"}}}},
+    "Reconectando…": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Reconnecting…"}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "Reconectando…"}}}},
+    "Tudo em dia": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "All caught up"}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "Tudo em dia"}}}},
+    "%lld trabalhando": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "%lld working"}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "%lld trabalhando"}}}},
+    "Aprovação": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Approval"}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "Aprovação"}}}},
+    "Confirmação manual": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Manual confirmation"}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "Confirmação manual"}}}},
+    "Toque para pedir falando ou segure para ditar aqui": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Tap to ask by voice or hold to dictate here"}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "Toque para pedir falando ou segure para ditar aqui"}}}},
+    "Ir para o item %lld": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Go to item %lld"}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "Ir para o item %lld"}}}},
+    "1 não lida": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "1 unread"}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "1 não lida"}}}},
+    "%lld não lidas": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "%lld unread"}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "%lld não lidas"}}}},
+    "Não lidas (%lld)": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Unread (%lld)"}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "Não lidas (%lld)"}}}},
+    "Fixadas": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Pinned"}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "Fixadas"}}}},
+    "Recentes": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Recent"}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "Recentes"}}}},
+    "Lendo resposta": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Reading reply"}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "Lendo resposta"}}}},
+    "Todos": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "All"}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "Todos"}}}},
+    "Trabalhando (%lld)": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Working (%lld)"}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "Trabalhando (%lld)"}}}},
+    "Esperando (%lld)": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Waiting (%lld)"}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "Esperando (%lld)"}}}},
+    "Ninguém trabalhando agora": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "No one working right now"}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "Ninguém trabalhando agora"}}}},
+    "Ninguém esperando agora": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "No one waiting right now"}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "Ninguém esperando agora"}}}},
+    "Falar com %@": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Talk to %@"}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "Falar com %@"}}}},
+    "Abre o comando por voz para %@": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Opens voice command for %@"}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "Abre o comando por voz para %@"}}}}
   },
   "version": "1.0"
 }

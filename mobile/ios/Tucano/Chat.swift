@@ -16,6 +16,8 @@ struct ChatScreen: View {
     @State private var summary = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.tabShown) private var tabShown
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var highlight: String?
     @State private var shown = 50 // the latest ones; earlier ones on demand
@@ -43,12 +45,46 @@ struct ChatScreen: View {
         .background(Theme.bg)
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 0) {
-                if ReplyReader.shared.current != nil {
-                    Button("Parar leitura", systemImage: "stop.circle.fill") { ReplyReader.shared.stop() }
-                        .font(.subheadline.bold()).padding(8).background(Theme.panel, in: Capsule())
+                if ReplyReader.shared.isReading {
+                    HStack(spacing: 10) {
+                        Image(systemName: "speaker.wave.2.fill")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Theme.actionText)
+                            .frame(width: 28, height: 28)
+                            .background(Theme.accentSoft, in: Circle())
+                        Text("Lendo resposta")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Theme.text)
+                            .lineLimit(1)
+                        Spacer(minLength: 8)
+                        Button {
+                            ReplyReader.shared.stop()
+                        } label: {
+                            Label("Parar", systemImage: "stop.fill")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(Theme.text)
+                                .padding(.horizontal, 14)
+                                .frame(minHeight: 34)
+                                .background(Theme.chip, in: Capsule())
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(String(localized: "Parar leitura"))
+                    }
+                    .padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 2)
+                    .background(Theme.panel, in: Capsule())
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(colorScheme == .dark ? Theme.text.opacity(0.1) : Theme.border.opacity(0.75), lineWidth: 1)
+                    )
+                    .shadow(color: .black.opacity(0.08), radius: 8, y: 3)
+                    .padding(.horizontal, 14).padding(.top, 6)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
                 Composer(conversationId: conversationId, thread: threadRootId, draft: store.draft(conversationId, thread: threadRootId), dictation: dictation)
             }
+            .animation(reduceMotion ? nil : .spring(duration: 0.25), value: ReplyReader.shared.isReading)
         }
         .navigationTitle(threadRootId == nil ? title : String(localized: "Thread"))
         .navigationBarTitleDisplayMode(.inline)
@@ -225,13 +261,25 @@ struct ChatScreen: View {
             .accessibilityHint("Abre o canal")
         } else if let a = store.agent(c.name) {
             let working = store.isWorking(a.id)
+            let agentColor = Theme.agent(a.color, custom: a.customColor)
             HStack(spacing: 10) {
-                AgentFace(agent: a, size: 40, working: working)
+                AgentFace(agent: a, size: 38, working: working)
+                    .frame(width: 44, height: 44)
+                    .background(agentColor.opacity(colorScheme == .dark ? 0.2 : 0.14), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 15, style: .continuous)
+                            .strokeBorder(agentColor.opacity(colorScheme == .dark ? 0.34 : 0.22), lineWidth: 1)
+                    )
                 VStack(alignment: .leading, spacing: 0) {
                     Text(a.name).font(.system(size: 17, weight: .bold)).foregroundStyle(Theme.text).lineLimit(1)
-                    Text(working ? Activity.word(store.activeRun(of: a.id)) : a.role).font(.system(size: 13, weight: working ? .semibold : .regular))
-                        .foregroundStyle(working ? Theme.actionText : Theme.agentText(a.color, custom: a.customColor)).lineLimit(1)
-                        .contentTransition(.opacity)
+                    HStack(spacing: 5) {
+                        if working {
+                            ChatHeaderPulseDot(color: Theme.action)
+                        }
+                        Text(working ? Activity.word(store.activeRun(of: a.id)) : a.role).font(.system(size: 13, weight: working ? .semibold : .regular))
+                            .foregroundStyle(working ? Theme.actionText : Theme.agentText(a.color, custom: a.customColor)).lineLimit(1)
+                            .contentTransition(.opacity)
+                    }
                 }
                 Spacer(minLength: 0)
             }
@@ -242,6 +290,34 @@ struct ChatScreen: View {
             .accessibilityAddTraits(.isButton)
             .accessibilityHint(String(localized: "Abre a página de \(a.name)"))
         }
+    }
+}
+
+private struct ChatHeaderPulseDot: View {
+    let color: Color
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var pulse = false
+
+    var body: some View {
+        Circle()
+            .fill(color)
+            .frame(width: 6, height: 6)
+            .opacity(reduceMotion ? 1 : (pulse ? 0.35 : 1))
+            .onAppear {
+                guard !reduceMotion else { return }
+                withAnimation(.easeInOut(duration: 0.65).repeatForever(autoreverses: true)) {
+                    pulse = true
+                }
+            }
+            .onChange(of: reduceMotion) { _, reduced in
+                if reduced {
+                    pulse = false
+                } else {
+                    withAnimation(.easeInOut(duration: 0.65).repeatForever(autoreverses: true)) {
+                        pulse = true
+                    }
+                }
+            }
     }
 }
 
@@ -700,6 +776,8 @@ struct Composer: View {
     let conversationId: String
     var thread: String? = nil
     @Environment(Store.self) private var store
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Bindable var draft: ChatDraft
     @State private var photos: [PhotosPickerItem] = []
     let dictation: Dictation
@@ -810,7 +888,12 @@ struct Composer: View {
                 } label: {
                     Image(systemName: draft.sending == nil ? "plus" : "arrow.up").font(.system(size: 19, weight: .bold)).foregroundStyle(Theme.text)
                         .frame(width: 44, height: 44).background(Theme.panel, in: Circle())
-                        .symbolEffect(.pulse, isActive: draft.sending != nil)
+                        .overlay(
+                            Circle()
+                                .strokeBorder(colorScheme == .dark ? Theme.text.opacity(0.09) : Theme.border.opacity(0.65), lineWidth: 1)
+                        )
+                        .shadow(color: .black.opacity(0.05), radius: 6, y: 2)
+                        .symbolEffect(.pulse, isActive: !reduceMotion && draft.sending != nil)
                 }
                 .accessibilityLabel("Anexar")
                 .disabled(draft.busy)
@@ -834,7 +917,7 @@ struct Composer: View {
                         Button { ReplyReader.shared.stop(); dictation.toggle { draft.text = $0 } } label: {
                             Image(systemName: dictation.listening ? "stop.fill" : "mic.fill").font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
                                 .frame(width: 38, height: 38).background(dictation.listening ? Theme.danger : Theme.action, in: Circle())
-                                .symbolEffect(.pulse, isActive: dictation.listening)
+                                .symbolEffect(.pulse, isActive: !reduceMotion && dictation.listening)
                         }
                         .accessibilityLabel(dictation.listening ? "Parar de ditar" : "Ditar")
                         .padding(dictation.listening && canSend ? 0 : 5)
@@ -856,7 +939,14 @@ struct Composer: View {
                 }
                 .frame(minHeight: 48)
                 .background(Theme.panel, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(dictation.listening ? Theme.action : .clear, lineWidth: 2))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                        .strokeBorder(
+                            dictation.listening ? Theme.action : (colorScheme == .dark ? Theme.text.opacity(0.09) : Theme.border.opacity(0.65)),
+                            lineWidth: dictation.listening ? 2 : 1
+                        )
+                )
+                .shadow(color: .black.opacity(0.06), radius: 8, y: 2)
             }
             .padding(.horizontal, 12).padding(.bottom, 8)
             .animation(.spring(duration: 0.25), value: draft.text.isEmpty)

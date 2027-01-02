@@ -6,6 +6,9 @@ import UIKit
 /// first steps while they matter, what needs you one card at a time, and a field to ask the team.
 struct TodayScreen: View {
     @Environment(Store.self) private var store
+    @Environment(\.openSpeak) private var openSpeak
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var openConversation: String?
     @State private var deciding: Approval?
     @State private var refusingAtStart = false
@@ -74,11 +77,55 @@ struct TodayScreen: View {
     // MARK: the greeting
 
     private var hello: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)).firstCapitalized)
-                .font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text3)
-            Text(greeting).font(.display(34, .black)).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)).firstCapitalized)
+                    .font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text3)
+                Text(greeting).font(.display(34, .black)).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            statusPill.padding(.top, 2)
+        }
+    }
+
+    @ViewBuilder private var statusPill: some View {
+        let pillBorder = colorScheme == .dark ? Theme.text.opacity(0.1) : Theme.border.opacity(0.7)
+        if store.phase != .live {
+            let label = store.phase == .connecting ? String(localized: "Reconectando…") : String(localized: "Offline")
+            HStack(spacing: 6) {
+                Circle().fill(store.phase == .connecting ? Theme.accent : Theme.warn).frame(width: 7, height: 7)
+                Text(label).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.text2)
+            }
+            .padding(.horizontal, 11).padding(.vertical, 6)
+            .background(Theme.sunk, in: Capsule())
+            .overlay(Capsule().strokeBorder(pillBorder, lineWidth: 1))
+            .accessibilityElement(children: .combine)
+        } else if store.waitingCount > 0 {
+            let waitingLabel = String(localized: "\(store.waitingCount) esperando")
+            NavigationLink(value: Route.inbox) {
+                HStack(spacing: 6) {
+                    Circle().fill(Theme.action).frame(width: 7, height: 7)
+                    Text(waitingLabel).font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.actionText).monospacedDigit()
+                }
+                .padding(.horizontal, 11).padding(.vertical, 6)
+                .background(Theme.accentSoft, in: Capsule())
+                .overlay(Capsule().strokeBorder(Theme.action.opacity(colorScheme == .dark ? 0.32 : 0.2), lineWidth: 1))
+                .frame(minHeight: 44, alignment: .topTrailing)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(waitingLabel)
+        } else {
+            HStack(spacing: 6) {
+                Circle().fill(Theme.good).frame(width: 7, height: 7)
+                Text("Tudo em dia").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.text2)
+            }
+            .padding(.horizontal, 11).padding(.vertical, 6)
+            .background(Theme.sunk, in: Capsule())
+            .overlay(Capsule().strokeBorder(pillBorder, lineWidth: 1))
+            .accessibilityElement(children: .combine)
         }
     }
 
@@ -98,25 +145,50 @@ struct TodayScreen: View {
     private var anyoneWorking: Bool { !busyAgents.isEmpty }
 
     private var teamLine: some View {
-        Button { openTeam() } label: {
-            HStack(spacing: 14) {
-                HStack(spacing: 8) {
-                    ForEach(team.prefix(4)) { a in
-                        let working = store.isWorking(a.id)
-                        AgentFace(agent: a, size: 44, working: working).opacity(working ? 1 : 0.55)
+        let busy = busyAgents
+        let statusText = busy.isEmpty ? String(localized: "Livre") : String(localized: "\(busy.count) trabalhando")
+        return Button { openTeam() } label: {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 10) {
+                    HStack(spacing: 8) {
+                        ForEach(team.prefix(4)) { a in
+                            let working = store.isWorking(a.id)
+                            AgentFace(agent: a, size: 44, working: working).opacity(working ? 1 : 0.65)
+                        }
+                        if team.count > 4 {
+                            Text("+\(team.count - 4)").font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.text2)
+                                .frame(width: 44, height: 44).background(Theme.chip, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                        }
                     }
-                    if team.count > 4 {
-                        Text("+\(team.count - 4)").font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.text2)
-                            .frame(width: 44, height: 44).background(Theme.chip, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                    .padding(.leading, 2)
+                    Spacer(minLength: 4)
+                    HStack(spacing: 6) {
+                        if !busy.isEmpty {
+                            Circle().fill(Theme.action).frame(width: 6, height: 6)
+                        }
+                        Text(statusText)
+                            .font(.system(size: 12, weight: busy.isEmpty ? .semibold : .bold))
+                            .foregroundStyle(busy.isEmpty ? Theme.text2 : Theme.actionText)
+                            .lineLimit(1)
                     }
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                    .background(busy.isEmpty ? Theme.chip : Theme.accentSoft, in: Capsule())
                 }
-                .padding(.leading, 4) // the working ring
-                Emphasized(text: teamSentence).font(.system(size: 14)).lineSpacing(2).multilineTextAlignment(.leading)
-                    .contentTransition(.opacity)
-                Spacer(minLength: 0)
+                HStack(spacing: 8) {
+                    Emphasized(text: teamSentence).font(.system(size: 14)).lineSpacing(2).multilineTextAlignment(.leading)
+                        .contentTransition(.opacity)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.text3)
+                }
             }
-            .padding(.vertical, 4)
-            .contentShape(Rectangle())
+            .padding(16)
+            .background(Theme.panel, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 26, style: .continuous)
+                    .strokeBorder(colorScheme == .dark ? Theme.text.opacity(0.08) : Theme.border.opacity(0.6), lineWidth: 1)
+            )
+            .shadow(color: .black.opacity(0.05), radius: 10, y: 4)
+            .contentShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
@@ -175,8 +247,12 @@ struct TodayScreen: View {
                 Text("Precisa de você").font(.display(22, .black)).foregroundStyle(Theme.text).accessibilityAddTraits(.isHeader)
                 Spacer()
                 if all.count > 1 {
-                    Button { withAnimation(.spring(duration: 0.4)) { current = all[(index + 1) % all.count].id } } label: {
-                        Text("\(index + 1) de \(all.count)").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text3).monospacedDigit()
+                    Button {
+                        withAnimation(reduceMotion ? nil : .spring(duration: 0.4)) { current = all[(index + 1) % all.count].id }
+                    } label: {
+                        Text("\(index + 1) de \(all.count)").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text2).monospacedDigit()
+                            .padding(.horizontal, 11).padding(.vertical, 5)
+                            .background(Theme.chip, in: Capsule())
                             .frame(minHeight: 44).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -201,32 +277,92 @@ struct TodayScreen: View {
             .scrollClipDisabled()
             .padding(.horizontal, -20)
             if all.count > 1 {
-                Text("Arraste pro lado pra ver a próxima").font(.system(size: 13)).foregroundStyle(Theme.text3)
-                    .frame(maxWidth: .infinity).padding(.top, 2)
-                    .accessibilityHidden(true)
+                HStack(spacing: 0) {
+                    ForEach(Array(all.enumerated()), id: \.element.id) { i, n in
+                        let active = i == index
+                        Button {
+                            withAnimation(reduceMotion ? nil : .spring(duration: 0.35)) { current = n.id }
+                        } label: {
+                            Capsule()
+                                .fill(active ? Theme.action : Theme.track)
+                                .frame(width: active ? 20 : 7, height: 7)
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(String(localized: "Ir para o item \(i + 1)"))
+                        .accessibilityAddTraits(active ? .isSelected : [])
+                    }
+                }
+                .frame(maxWidth: .infinity)
             }
         }
     }
 
-    @ViewBuilder private func card(_ n: Need) -> some View {
+    private func needCategory(_ n: Need) -> String {
         switch n {
-        case .document(let d): shell { DocumentReview(item: d) }
-        case .ask(let q): questionCard(q)
-        case .question(let m): legacyQuestionCard(m)
-        case .proposal(let p): ForwardedCard(item: p)
-        case .approval(let a):
-            if a.isAccess || a.isConnection || a.needsFullApp { ApprovalCard(approval: a) }
-            else { approvalCard(a) }
+        case .ask, .question: String(localized: "Pergunta")
+        case .approval: String(localized: "Aprovação")
+        case .proposal: String(localized: "Proposta")
+        case .document: String(localized: "Documento")
         }
     }
 
-    private func shell<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 0) { content() }
-            .padding(20)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(Theme.panel, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
-            .shadow(color: .black.opacity(0.04), radius: 1, y: 1)
-            .shadow(color: .black.opacity(0.07), radius: 16, y: 10)
+    private func isHighRiskApproval(_ n: Need) -> Bool {
+        guard case .approval(let a) = n else { return false }
+        return classifyApprovalRisk(a).isHighRisk
+    }
+
+    @ViewBuilder private func card(_ n: Need) -> some View {
+        let category = needCategory(n)
+        let highRisk = isHighRiskApproval(n)
+        switch n {
+        case .document(let d): shell(category: category, highRisk: false) { DocumentReview(item: d) }
+        case .ask(let q): questionCard(q, category: category)
+        case .question(let m): legacyQuestionCard(m, category: category)
+        case .proposal(let p):
+            shell(category: category, highRisk: false) {
+                ForwardedCard(item: p)
+            }
+        case .approval(let a):
+            if a.isAccess || a.isConnection || a.needsFullApp {
+                shell(category: category, highRisk: highRisk) { ApprovalCard(approval: a) }
+            } else {
+                approvalCard(a, category: category, highRisk: highRisk)
+            }
+        }
+    }
+
+    private func shell<Content: View>(category: String, highRisk: Bool, @ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Text(category)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.text2)
+                    .padding(.horizontal, 10).padding(.vertical, 4)
+                    .background(Theme.chip, in: Capsule())
+                Spacer(minLength: 4)
+                if highRisk {
+                    Label(String(localized: "Confirmação manual"), systemImage: "lock.shield.fill")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(Theme.danger)
+                        .padding(.horizontal, 10).padding(.vertical, 4)
+                        .background(Theme.danger.opacity(colorScheme == .dark ? 0.22 : 0.12), in: Capsule())
+                        .overlay(Capsule().strokeBorder(Theme.danger.opacity(0.35), lineWidth: 1))
+                }
+            }
+            .padding(.bottom, 12)
+            content()
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 30, style: .continuous)
+                .strokeBorder(colorScheme == .dark ? Theme.text.opacity(0.08) : Theme.border.opacity(0.5), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.04), radius: 1, y: 1)
+        .shadow(color: .black.opacity(0.07), radius: 16, y: 10)
     }
 
     private func who(_ agentId: String?, _ sentence: String) -> some View {
@@ -260,12 +396,12 @@ struct TodayScreen: View {
         .buttonStyle(.plain).disabled(disabled)
     }
 
-    private func questionCard(_ q: Question) -> some View {
+    private func questionCard(_ q: Question, category: String) -> some View {
         let name = agentName(q.agentId)
         let parts = q.decisions.isEmpty ? QuickAnswers.split(q.text) : (question: q.headline, options: [String]())
         // One choice asked with options: each one answers with a tap; anything more opens the card.
         let one = q.decisions.count == 1 && q.decisions[0].kind == .single ? q.decisions[0].options ?? [] : []
-        return shell {
+        return shell(category: category, highRisk: false) {
             who(q.agentId, q.needsConfirm ? String(localized: "**\(name)** quer perguntar a \(store.name(ofPerson: q.askedTo))") : String(localized: "**\(name)** pergunta"))
             big(plain(parts.question))
             VStack(spacing: 8) {
@@ -291,22 +427,18 @@ struct TodayScreen: View {
         }
     }
 
-    private func legacyQuestionCard(_ m: Message) -> some View {
-        shell {
+    private func legacyQuestionCard(_ m: Message, category: String) -> some View {
+        shell(category: category, highRisk: false) {
             who(m.author.agentId, String(localized: "**\(agentName(m.author.agentId))** pergunta"))
             big(plain(m.run?.question ?? m.text))
             inkButton(String(localized: "Responder")) { openConversation = m.conversationId }.padding(.top, 18)
         }
     }
 
-    private func approvalCard(_ a: Approval) -> some View {
+    private func approvalCard(_ a: Approval, category: String, highRisk: Bool) -> some View {
         let name = store.agent(a.agentId)?.name ?? String(localized: "Um agente")
-        return shell {
-            HStack(alignment: .center) {
-                who(a.agentId, String(localized: "**\(name.markdownSafe)** pede sua aprovação"))
-                Spacer(minLength: 4)
-                if a.highRisk { Pill(text: String(localized: "alto risco"), color: Theme.danger) }
-            }
+        return shell(category: category, highRisk: highRisk) {
+            who(a.agentId, String(localized: "**\(name.markdownSafe)** pede sua aprovação"))
             big(String(localized: "\(name) quer \(a.toolWords)"))
             if !a.why.isEmpty {
                 Text(a.why).font(.system(size: 15)).foregroundStyle(Theme.text2).lineLimit(3).padding(.top, 6)
@@ -351,12 +483,37 @@ struct TodayScreen: View {
     // MARK: nothing to do
 
     private var allClear: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "checkmark").font(.system(size: 13, weight: .heavy)).foregroundStyle(Theme.good)
-                .frame(width: 28, height: 28).background(Theme.good.opacity(0.14), in: Circle())
-            Text("Nada precisa de você agora").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text2)
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 12) {
+                Image(systemName: "checkmark").font(.system(size: 14, weight: .heavy)).foregroundStyle(Theme.good)
+                    .frame(width: 34, height: 34).background(Theme.good.opacity(0.14), in: Circle())
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Tudo em dia").font(.system(size: 16, weight: .bold)).foregroundStyle(Theme.text)
+                    Text("Nada precisa de você agora").font(.system(size: 14)).foregroundStyle(Theme.text2)
+                }
+            }
+            Button {
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                openSpeak()
+            } label: {
+                Label("Peça falando", systemImage: "mic.fill")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .background(Theme.action, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(String(localized: "Peça falando"))
+            .accessibilityHint(String(localized: "Abre o comando por voz para falar com um agente"))
         }
-        .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 4)
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                .strokeBorder(colorScheme == .dark ? Theme.text.opacity(0.08) : Theme.border.opacity(0.6), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.05), radius: 10, y: 4)
     }
 
     // MARK: asking the team
@@ -382,27 +539,58 @@ struct TodayScreen: View {
                 .disabled(sending)
                 .frame(minHeight: 40)
             if empty {
-                Button { dictation.toggle { ask = $0 } } label: {
-                    Image(systemName: dictation.listening ? "stop.fill" : "mic.fill").font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
-                        .frame(width: 40, height: 40).background(dictation.listening ? Theme.danger : Theme.action, in: Circle())
-                        .symbolEffect(.pulse, isActive: dictation.listening)
+                if dictation.listening {
+                    Button { dictation.stop() } label: {
+                        Image(systemName: "stop.fill").font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
+                            .frame(width: 40, height: 40).background(Theme.danger, in: Circle())
+                            .symbolEffect(.pulse, isActive: !reduceMotion)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(String(localized: "Parar de ditar"))
+                } else {
+                    Image(systemName: "mic.fill").font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
+                        .frame(width: 40, height: 40).background(Theme.action, in: Circle())
+                        .shadow(color: Theme.action.opacity(0.24), radius: 6, y: 2)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Circle())
+                        .onTapGesture {
+                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                            openSpeak()
+                        }
+                        .onLongPressGesture(minimumDuration: 0.45) {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            dictation.toggle { ask = $0 }
+                        }
+                        .accessibilityElement()
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityLabel(String(localized: "Peça falando"))
+                        .accessibilityHint(String(localized: "Toque para pedir falando ou segure para ditar aqui"))
+                        .accessibilityAction { openSpeak() }
+                        .accessibilityAction(named: String(localized: "Ditar")) { dictation.toggle { ask = $0 } }
                 }
-                .accessibilityLabel(dictation.listening ? String(localized: "Parar de ditar") : String(localized: "Ditar"))
             } else {
                 Button(action: send) {
                     Group {
                         if sending { ProgressView().tint(.white) } else { Image(systemName: "arrow.up").font(.system(size: 17, weight: .bold)) }
                     }
                     .foregroundStyle(.white).frame(width: 40, height: 40).background(Theme.action, in: Circle())
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Circle())
                 }
                 .disabled(sending)
                 .accessibilityLabel(String(localized: "Enviar"))
                 .transition(.scale.combined(with: .opacity))
             }
         }
-        .padding(.leading, 18).padding(.trailing, 7)
+        .padding(.leading, 18).padding(.trailing, 5)
         .frame(minHeight: 54)
         .background(Theme.panel, in: Capsule())
+        .overlay(
+            Capsule()
+                .strokeBorder(colorScheme == .dark ? Theme.text.opacity(0.1) : Theme.border.opacity(0.7), lineWidth: 1)
+        )
         .shadow(color: .black.opacity(0.05), radius: 1, y: 1)
         .shadow(color: .black.opacity(0.11), radius: 14, y: 8)
         }

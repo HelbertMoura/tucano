@@ -29,12 +29,14 @@ import * as Haptics from 'expo-haptics'
 import * as N from 'expo-notifications'
 import { Route, useNav } from '../app/Nav'
 import { Notifications } from '../app/Notifications'
+import { useOpenSpeak } from '../app/SpeakContext'
 import { Refusal, useStore, type Store } from '../app/Store'
 import { emphasized, markdownSafe } from '../app/TabBar'
+import { classifyApprovalRisk } from '../app/VoiceWiring'
 import { Agent, Approval, Author, Message, Question, Routine, WaitingDocument } from '../core/Models'
 import { DocumentReview } from './Documents'
 import { AgentFace } from '../ui/Components'
-import { card, Field, Icon, IconTile, Icons, Pill } from '../ui/Design'
+import { card, Field, Icon, IconTile, Icons, useReduceMotion } from '../ui/Design'
 import { L10n, t } from '../ui/L10n'
 import { Activity, activeRun } from '../ui/Presence'
 import { Screen } from '../ui/Scaffolds'
@@ -72,6 +74,20 @@ function needId(n: Need): string {
       return 'k' + n.q.id
     case 'document':
       return 'd' + n.d.id
+  }
+}
+
+function needCategoryLabel(n: Need): string {
+  switch (n.kind) {
+    case 'ask':
+    case 'legacy':
+      return t('Pergunta')
+    case 'approve':
+      return t('Aprovação')
+    case 'proposal':
+      return t('Proposta')
+    case 'document':
+      return t('Documento')
   }
 }
 
@@ -197,6 +213,7 @@ function today(): string {
 
 function Hello() {
   const store = useStore()
+  const nav = useNav()
   const T = useTheme()
   const date = today()
   const h = new Date().getHours()
@@ -213,12 +230,88 @@ function Hello() {
         : h < 18
           ? t('Boa tarde, %@', name)
           : t('Boa noite, %@', name)
+
+  const pillBorder = T.dark ? alpha(T.text, 0.1) : alpha(T.border, 0.7)
+  let statusPill: ReactNode
+  if (store.phase !== 'live') {
+    const label = store.phase === 'connecting' ? t('Reconectando…') : t('Offline')
+    statusPill = (
+      <View
+        accessible
+        accessibilityLabel={label}
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 6,
+          backgroundColor: T.sunk,
+          borderRadius: 999,
+          borderWidth: 1,
+          borderColor: pillBorder,
+          paddingHorizontal: 11,
+          paddingVertical: 6,
+        }}
+      >
+        <View style={{ width: 7, height: 7, borderRadius: 3.5, backgroundColor: store.phase === 'connecting' ? T.accent : T.warn }} />
+        <Text style={[body(12, 'semibold'), { color: T.text2 }]}>{label}</Text>
+      </View>
+    )
+  } else if (store.waitingCount > 0) {
+    const waitingLabel = t('%lld esperando', store.waitingCount)
+    statusPill = (
+      <Pressable
+        onPress={() => nav.open(Route.Inbox)}
+        hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+        accessibilityRole="button"
+        accessibilityLabel={waitingLabel}
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 6,
+          backgroundColor: T.accentSoft,
+          borderRadius: 999,
+          borderWidth: 1,
+          borderColor: alpha(T.action, T.dark ? 0.32 : 0.2),
+          paddingHorizontal: 11,
+          paddingVertical: 6,
+        }}
+      >
+        <View style={{ width: 7, height: 7, borderRadius: 3.5, backgroundColor: T.action }} />
+        <Text style={[body(12, 'bold'), { color: T.actionText, fontVariant: ['tabular-nums'] }]}>{waitingLabel}</Text>
+      </Pressable>
+    )
+  } else {
+    const okLabel = t('Tudo em dia')
+    statusPill = (
+      <View
+        accessible
+        accessibilityLabel={okLabel}
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 6,
+          backgroundColor: T.sunk,
+          borderRadius: 999,
+          borderWidth: 1,
+          borderColor: pillBorder,
+          paddingHorizontal: 11,
+          paddingVertical: 6,
+        }}
+      >
+        <View style={{ width: 7, height: 7, borderRadius: 3.5, backgroundColor: T.good }} />
+        <Text style={[body(12, 'semibold'), { color: T.text2 }]}>{okLabel}</Text>
+      </View>
+    )
+  }
+
   return (
-    <View style={{ gap: 2 }}>
-      <Text style={[body(14, 'semibold'), { color: T.text3 }]}>{date}</Text>
-      <Text accessibilityRole="header" style={[display(34, 'black'), { color: T.text }]}>
-        {greeting}
-      </Text>
+    <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={[body(14, 'semibold'), { color: T.text3 }]}>{date}</Text>
+        <Text accessibilityRole="header" style={[display(34, 'black'), { color: T.text }]}>
+          {greeting}
+        </Text>
+      </View>
+      <View style={{ paddingTop: 2 }}>{statusPill}</View>
     </View>
   )
 }
@@ -250,23 +343,60 @@ function TeamLine({ openConversation }: { openConversation: (id: string) => void
     })
   }
 
+  const statusText = busy.length > 0 ? t('%lld trabalhando', busy.length) : t('Livre')
   return (
-    <Pressable onPress={open} accessible accessibilityRole="button" accessibilityLabel={spoken} style={{ alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 4 }}>
-      {/* the working ring */}
-      <View style={{ paddingLeft: 4, flexDirection: 'row', gap: 8 }}>
-        {team.slice(0, 4).map((a) => {
-          const working = store.isWorking(a.id)
-          return <AgentFace key={a.id} agent={a} size={44} working={working} style={{ opacity: working ? 1 : 0.55 }} />
-        })}
-        {team.length > 4 ? (
-          <View style={{ width: 44, height: 44, backgroundColor: T.chip, borderRadius: 15, alignItems: 'center', justifyContent: 'center' }}>
-            <Text style={[body(14, 'bold'), { color: T.text2 }]}>+{team.length - 4}</Text>
-          </View>
-        ) : null}
+    <Pressable
+      onPress={open}
+      accessible
+      accessibilityRole="button"
+      accessibilityLabel={spoken}
+      android_ripple={{ color: alpha(T.text, 0.08) }}
+      style={{
+        alignSelf: 'stretch',
+        backgroundColor: T.panel,
+        borderRadius: 26,
+        borderWidth: 1,
+        borderColor: T.dark ? alpha(T.text, 0.08) : alpha(T.border, 0.6),
+        padding: 16,
+        gap: 12,
+        ...softShadow(10, 0.06, 4),
+      }}
+    >
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+        <View style={{ paddingLeft: 2, flexDirection: 'row', gap: 8 }}>
+          {team.slice(0, 4).map((a) => {
+            const working = store.isWorking(a.id)
+            return <AgentFace key={a.id} agent={a} size={44} working={working} style={{ opacity: working ? 1 : 0.65 }} />
+          })}
+          {team.length > 4 ? (
+            <View style={{ width: 44, height: 44, backgroundColor: T.chip, borderRadius: 15, alignItems: 'center', justifyContent: 'center' }}>
+              <Text style={[body(14, 'bold'), { color: T.text2 }]}>+{team.length - 4}</Text>
+            </View>
+          ) : null}
+        </View>
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 6,
+            backgroundColor: busy.length > 0 ? T.accentSoft : T.chip,
+            borderRadius: 999,
+            paddingHorizontal: 10,
+            paddingVertical: 5,
+          }}
+        >
+          {busy.length > 0 ? <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: T.action }} /> : null}
+          <Text style={[body(12, busy.length > 0 ? 'bold' : 'semibold'), { color: busy.length > 0 ? T.actionText : T.text2 }]}>
+            {statusText}
+          </Text>
+        </View>
       </View>
-      <FadeOnChange id={sentence} style={{ flex: 1 }}>
-        <Text style={[body(14, 'normal', 19), { color: T.text2 }]}>{emphasized(sentence, T.text)}</Text>
-      </FadeOnChange>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <FadeOnChange id={sentence} style={{ flex: 1 }}>
+          <Text style={[body(14, 'normal', 20), { color: T.text2 }]}>{emphasized(sentence, T.text)}</Text>
+        </FadeOnChange>
+        <Icon name={Icons.ChevronRight} size={18} color={T.text3} />
+      </View>
     </Pressable>
   )
 }
@@ -440,6 +570,7 @@ function NeedsYou({
   answer: (q: Question) => void
 }) {
   const T = useTheme()
+  const reduceMotion = useReduceMotion()
   const { width: screen } = useWindowDimensions()
   const [width, setWidth] = useState(screen)
   const pager = useRef<ComponentRef<typeof ScrollView>>(null)
@@ -452,7 +583,7 @@ function NeedsYou({
 
   const scrollTo = (i: number, animated: boolean) => {
     page.current = i
-    pager.current?.scrollTo({ x: i * width, y: 0, animated })
+    pager.current?.scrollTo({ x: i * width, y: 0, animated: animated && !reduceMotion })
   }
 
   // The card on screen gone (answered, decided): the first one.
@@ -474,6 +605,12 @@ function NeedsYou({
     if (n != null) setCurrent(needId(n))
   }
 
+  const jumpTo = (i: number) => {
+    scrollTo(i, true)
+    const n = all[i]
+    if (n != null) setCurrent(needId(n))
+  }
+
   const label = t('%lld de %lld, ver a próxima', index + 1, all.length)
   return (
     <View style={[{ alignSelf: 'stretch', gap: 12 }, style]} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
@@ -483,18 +620,15 @@ function NeedsYou({
         </Text>
         {all.length > 1 ? (
           <Pressable
-            onPress={() => {
-              const next = (index + 1) % all.length
-              scrollTo(next, true)
-              const n = all[next]
-              if (n != null) setCurrent(needId(n))
-            }}
+            onPress={() => jumpTo((index + 1) % all.length)}
             accessible
             accessibilityRole="button"
             accessibilityLabel={label}
             style={{ minHeight: 44, alignItems: 'center', justifyContent: 'center' }}
           >
-            <Text style={[body(14, 'semibold'), { color: T.text3, fontVariant: ['tabular-nums'] }]}>{t('%lld de %lld', index + 1, all.length)}</Text>
+            <View style={{ backgroundColor: T.chip, borderRadius: 999, paddingHorizontal: 11, paddingVertical: 5 }}>
+              <Text style={[body(13, 'semibold'), { color: T.text2, fontVariant: ['tabular-nums'] }]}>{t('%lld de %lld', index + 1, all.length)}</Text>
+            </View>
           </Pressable>
         ) : null}
       </View>
@@ -508,43 +642,104 @@ function NeedsYou({
         style={{ alignSelf: 'stretch' }}
         contentContainerStyle={{ alignItems: 'flex-start' }}
       >
-        {all.map((n) => (
-          <View key={needId(n)} style={{ width, paddingHorizontal: 20, paddingBottom: 16 }}>
-            <View
-              onLayout={(e) => {
-                const h = e.nativeEvent.layout.height
-                if (h > tallest) setTallest(h)
-              }}
-              style={{
-                alignSelf: 'stretch',
-                minHeight: tallest,
-                backgroundColor: T.panel,
-                borderRadius: 30,
-                padding: 20,
-                ...softShadow(12, 0.1, 6),
-              }}
-            >
-              {n.kind === 'ask' ? (
-                <QuestionCard q={n.q} openConversation={openConversation} answer={answer} />
-              ) : n.kind === 'legacy' ? (
-                <LegacyQuestionCard m={n.m} openConversation={openConversation} />
-              ) : n.kind === 'document' ? (
-                <DocumentReview document={n.d} big />
-              ) : n.kind === 'proposal' ? (
-                <ForwardedProposal item={n.p} />
-              ) : specialApproval(n.a) ? (
-                <ApprovalCard approval={n.a} />
-              ) : (
-                <ApprovalNeedCard a={n.a} decide={decide} />
-              )}
+        {all.map((n) => {
+          const isHighRiskApproval = n.kind === 'approve' && classifyApprovalRisk(n.a).isHighRisk
+          return (
+            <View key={needId(n)} style={{ width, paddingHorizontal: 20, paddingBottom: 12 }}>
+              <View
+                onLayout={(e) => {
+                  const h = e.nativeEvent.layout.height
+                  if (h > tallest) setTallest(h)
+                }}
+                style={{
+                  alignSelf: 'stretch',
+                  minHeight: tallest,
+                  backgroundColor: T.panel,
+                  borderRadius: 30,
+                  borderWidth: 1,
+                  borderColor: T.dark ? alpha(T.text, 0.08) : alpha(T.border, 0.5),
+                  padding: 20,
+                  ...softShadow(12, 0.1, 6),
+                }}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 12 }}>
+                  <View style={{ backgroundColor: T.chip, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 }}>
+                    <Text style={[body(12, 'semibold'), { color: T.text2 }]}>{needCategoryLabel(n)}</Text>
+                  </View>
+                  {isHighRiskApproval ? (
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 5,
+                        backgroundColor: alpha(T.danger, T.dark ? 0.22 : 0.12),
+                        borderWidth: 1,
+                        borderColor: alpha(T.danger, 0.35),
+                        borderRadius: 999,
+                        paddingHorizontal: 10,
+                        paddingVertical: 4,
+                      }}
+                    >
+                      <Icon name={Icons.Shield} size={13} color={T.danger} />
+                      <Text style={[body(12, 'bold'), { color: T.danger }]}>{t('Confirmação manual')}</Text>
+                    </View>
+                  ) : null}
+                </View>
+                {n.kind === 'ask' ? (
+                  <QuestionCard q={n.q} openConversation={openConversation} answer={answer} />
+                ) : n.kind === 'legacy' ? (
+                  <LegacyQuestionCard m={n.m} openConversation={openConversation} />
+                ) : n.kind === 'document' ? (
+                  <DocumentReview document={n.d} big />
+                ) : n.kind === 'proposal' ? (
+                  <ForwardedProposal item={n.p} />
+                ) : specialApproval(n.a) ? (
+                  <ApprovalCard approval={n.a} />
+                ) : (
+                  <ApprovalNeedCard a={n.a} decide={decide} />
+                )}
+              </View>
             </View>
-          </View>
-        ))}
+          )
+        })}
       </ScrollView>
       {all.length > 1 ? (
-        <Text importantForAccessibility="no" accessibilityElementsHidden style={[body(13), { color: T.text3, textAlign: 'center', alignSelf: 'stretch', paddingTop: 2 }]}>
-          {t('Arraste pro lado pra ver a próxima')}
-        </Text>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={{ alignSelf: 'stretch' }}
+          contentContainerStyle={{
+            flexGrow: 1,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            paddingHorizontal: 16,
+            gap: 0,
+          }}
+        >
+          {all.map((n, i) => {
+            const active = i === index
+            return (
+              <Pressable
+                key={needId(n)}
+                onPress={() => jumpTo(i)}
+                accessibilityRole="button"
+                accessibilityLabel={t('Ir para o item %lld', i + 1)}
+                accessibilityState={{ selected: active }}
+                style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}
+              >
+                <View
+                  style={{
+                    width: active ? 20 : 7,
+                    height: 7,
+                    borderRadius: 3.5,
+                    backgroundColor: active ? T.action : T.track,
+                  }}
+                />
+              </Pressable>
+            )
+          })}
+        </ScrollView>
       ) : null}
     </View>
   )
@@ -710,11 +905,7 @@ function ApprovalNeedCard({ a, decide }: { a: Approval; decide: (a: Approval, re
   const name = store.agent(a.agentId)?.name ?? t('Um agente')
   return (
     <>
-      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-        <Who agentId={a.agentId} sentence={t('**%@** pede sua aprovação', markdownSafe(name))} style={{ flex: 1 }} />
-        <View style={{ width: 4, height: 4 }} />
-        {a.highRisk ? <Pill text={t('alto risco')} color={T.danger} /> : null}
-      </View>
+      <Who agentId={a.agentId} sentence={t('**%@** pede sua aprovação', markdownSafe(name))} />
       <Big text={t('%@ quer %@', name, a.toolWords)} />
       {a.why.length > 0 ? (
         <Text numberOfLines={3} ellipsizeMode="tail" style={[body(15), { color: T.text2, paddingTop: 6 }]}>
@@ -742,12 +933,61 @@ function plain(md: string): string {
 
 function AllClear({ style }: { style?: StyleProp<ViewStyle> }) {
   const T = useTheme()
+  const openSpeak = useOpenSpeak()
   return (
-    <View style={[{ alignSelf: 'stretch', paddingTop: 4, flexDirection: 'row', alignItems: 'center', gap: 10 }, style]}>
-      <View style={{ width: 28, height: 28, backgroundColor: alpha(T.good, 0.14), borderRadius: 14, alignItems: 'center', justifyContent: 'center' }}>
-        <Icon name={Icons.Check} size={16} color={T.good} />
+    <View
+      style={[
+        {
+          alignSelf: 'stretch',
+          backgroundColor: T.panel,
+          borderRadius: 26,
+          borderWidth: 1,
+          borderColor: T.dark ? alpha(T.text, 0.08) : alpha(T.border, 0.6),
+          padding: 20,
+          gap: 16,
+          ...softShadow(10, 0.06, 4),
+        },
+        style,
+      ]}
+    >
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <View style={{ width: 34, height: 34, backgroundColor: alpha(T.good, 0.14), borderRadius: 17, alignItems: 'center', justifyContent: 'center' }}>
+          <Icon name={Icons.Check} size={18} color={T.good} />
+        </View>
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text style={[body(16, 'bold'), { color: T.text }]}>{t('Tudo em dia')}</Text>
+          <Text style={[body(14), { color: T.text2 }]}>{t('Nada precisa de você agora')}</Text>
+        </View>
       </View>
-      <Text style={[body(15, 'semibold'), { color: T.text2 }]}>{t('Nada precisa de você agora')}</Text>
+      <Pressable
+        onPress={() => {
+          if (Platform.OS === 'android') {
+            void Haptics.performAndroidHapticsAsync(Haptics.AndroidHaptics.Context_Click).catch(() => {})
+          } else {
+            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {})
+          }
+          openSpeak()
+        }}
+        accessibilityRole="button"
+        accessibilityLabel={t('Peça falando')}
+        accessibilityHint={t('Abre o comando por voz para falar com um agente')}
+        android_ripple={{ color: alpha(WHITE, 0.2) }}
+        style={{
+          alignSelf: 'stretch',
+          minHeight: 48,
+          borderRadius: 999,
+          overflow: 'hidden',
+          backgroundColor: T.action,
+          paddingHorizontal: 18,
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 8,
+        }}
+      >
+        <Icon name={Icons.Mic} size={18} color={WHITE} />
+        <Text style={[body(15, 'bold'), { color: WHITE }]}>{t('Peça falando')}</Text>
+      </Pressable>
     </View>
   )
 }
@@ -756,9 +996,10 @@ function AllClear({ style }: { style?: StyleProp<ViewStyle> }) {
 
 /** A gentle pulse while something goes on (the iPhone's symbol pulse; TalkComposer's pulse). */
 function usePulse(on: boolean): Animated.Value {
+  const reduceMotion = useReduceMotion()
   const a = useRef(new Animated.Value(1)).current
   useEffect(() => {
-    if (!on) {
+    if (!on || reduceMotion) {
       a.setValue(1)
       return
     }
@@ -770,7 +1011,7 @@ function usePulse(on: boolean): Animated.Value {
     )
     loop.start()
     return () => loop.stop()
-  }, [on, a])
+  }, [on, reduceMotion, a])
   return a
 }
 
@@ -792,6 +1033,7 @@ function ScaleOnChange({ id, children }: { id: string; children: ReactNode }) {
 function AskBar({ dictation, openConversation }: { dictation: Dictation; openConversation: (id: string) => void }) {
   const store = useStore()
   const T = useTheme()
+  const openSpeak = useOpenSpeak()
   const [ask, setAsk] = useState('')
   const [sending, setSending] = useState(false)
   const [focused, setFocused] = useState(false)
@@ -858,12 +1100,14 @@ function AskBar({ dictation, openConversation }: { dictation: Dictation; openCon
           minHeight: 54,
           backgroundColor: T.panel,
           borderRadius: 27,
+          borderWidth: 1,
+          borderColor: T.dark ? alpha(T.text, 0.1) : alpha(T.border, 0.7),
           paddingLeft: 18,
           paddingRight: 7,
           flexDirection: 'row',
           alignItems: 'center',
           gap: 8,
-          ...softShadow(10, 0.12, 4),
+          ...softShadow(12, 0.1, 4),
         }}
       >
         <Field
@@ -882,20 +1126,60 @@ function AskBar({ dictation, openConversation }: { dictation: Dictation; openCon
         />
         <ScaleOnChange id={empty ? 'empty' : 'text'}>
           {empty ? (
-            <Pressable
-              onPress={() => dictation.toggle((text: string) => setAsk(text))}
-              accessibilityRole="button"
-              accessibilityLabel={dictation.listening ? t('Parar de ditar') : t('Ditar')}
-              style={{ width: 40, height: 40, borderRadius: 20, overflow: 'hidden', backgroundColor: dictation.listening ? T.danger : T.action, alignItems: 'center', justifyContent: 'center' }}
-            >
-              <Animated.View style={{ opacity: pulse }}>
-                <Icon name={dictation.listening ? Icons.Stop : Icons.Mic} size={20} color={WHITE} />
-              </Animated.View>
-            </Pressable>
+            dictation.listening ? (
+              <Pressable
+                onPress={() => dictation.stop()}
+                hitSlop={4}
+                accessibilityRole="button"
+                accessibilityLabel={t('Parar de ditar')}
+                style={{ width: 40, height: 40, borderRadius: 20, overflow: 'hidden', backgroundColor: T.danger, alignItems: 'center', justifyContent: 'center' }}
+              >
+                <Animated.View style={{ opacity: pulse }}>
+                  <Icon name={Icons.Stop} size={20} color={WHITE} />
+                </Animated.View>
+              </Pressable>
+            ) : (
+              <Pressable
+                onPress={() => {
+                  if (Platform.OS === 'android') {
+                    void Haptics.performAndroidHapticsAsync(Haptics.AndroidHaptics.Context_Click).catch(() => {})
+                  } else {
+                    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {})
+                  }
+                  openSpeak()
+                }}
+                onLongPress={() => {
+                  if (Platform.OS === 'android') {
+                    void Haptics.performAndroidHapticsAsync(Haptics.AndroidHaptics.Long_Press).catch(() => {})
+                  } else {
+                    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {})
+                  }
+                  dictation.toggle((text: string) => setAsk(text))
+                }}
+                delayLongPress={450}
+                hitSlop={4}
+                accessibilityRole="button"
+                accessibilityLabel={t('Peça falando')}
+                accessibilityHint={t('Toque para pedir falando ou segure para ditar aqui')}
+                style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: 20,
+                  overflow: 'hidden',
+                  backgroundColor: T.action,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  ...softShadow(6, 0.18, 2),
+                }}
+              >
+                <Icon name={Icons.Mic} size={20} color={WHITE} />
+              </Pressable>
+            )
           ) : (
             <Pressable
               onPress={send}
               disabled={sending}
+              hitSlop={4}
               accessibilityRole="button"
               accessibilityLabel={t('Enviar')}
               style={{ width: 40, height: 40, borderRadius: 20, overflow: 'hidden', backgroundColor: T.action, alignItems: 'center', justifyContent: 'center' }}

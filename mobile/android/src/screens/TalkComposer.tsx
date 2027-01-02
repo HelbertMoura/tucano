@@ -12,9 +12,9 @@ import { Author } from '../core/Models';
 import { useTabShown } from '../app/Nav';
 import { Refusal, useStore } from '../app/Store';
 import { AgentFace, PersonFace } from '../ui/Components';
-import { Field, Icon, Icons } from '../ui/Design';
+import { Field, Icon, Icons, useReduceMotion } from '../ui/Design';
 import { t } from '../ui/L10n';
-import { alpha, body, useTheme } from '../ui/Theme';
+import { alpha, body, softShadow, useTheme } from '../ui/Theme';
 import { AnimatedVisibility, DropdownMenu, MenuItem, Spinner, keepInWiki, useHapticFeedback } from './Chat';
 import { rememberDictation, type Dictation } from './TalkDictation';
 
@@ -322,7 +322,18 @@ export function Composer({ conversationId, thread, quoteRef }: { quoteRef: RefOb
             accessibilityRole="button"
             accessibilityLabel={attachLabel}
             android_ripple={{ color: alpha(T.text, 0.12) }}
-            style={{ width: 44, height: 44, borderRadius: 22, overflow: 'hidden', backgroundColor: T.panel, alignItems: 'center', justifyContent: 'center' }}
+            style={{
+              width: 44,
+              height: 44,
+              borderRadius: 22,
+              overflow: 'hidden',
+              backgroundColor: T.panel,
+              borderWidth: 1,
+              borderColor: T.dark ? alpha(T.text, 0.09) : alpha(T.border, 0.65),
+              alignItems: 'center',
+              justifyContent: 'center',
+              ...softShadow(6, 0.05, 2),
+            }}
           >
             <Animated.View style={{ opacity: attachPulse }}>
               <Icon name={sending == null ? Icons.Add : Icons.ArrowUpward} size={22} color={T.text} />
@@ -353,9 +364,12 @@ export function Composer({ conversationId, thread, quoteRef }: { quoteRef: RefOb
             minHeight: 48,
             backgroundColor: T.panel,
             borderRadius: 24,
+            borderWidth: 1,
+            borderColor: T.dark ? alpha(T.text, 0.09) : alpha(T.border, 0.65),
             flexDirection: 'row',
             alignItems: 'flex-end',
             gap: 6,
+            ...softShadow(8, 0.06, 2),
           }}
         >
           {/* The ring while listening, drawn over the edge: Compose's border takes no room (an RN
@@ -450,9 +464,10 @@ export function DictationProblem({ dictation, style }: { dictation: Dictation; s
  * `Animated.View` (1 when off).
  */
 export function pulse(on: boolean): Animated.Value {
+  const reduceMotion = useReduceMotion();
   const a = useRef(new Animated.Value(1)).current;
   useEffect(() => {
-    if (!on) {
+    if (!on || reduceMotion) {
       a.setValue(1);
       return;
     }
@@ -468,7 +483,7 @@ export function pulse(on: boolean): Animated.Value {
       loop.stop();
       a.setValue(1);
     };
-  }, [on, a]);
+  }, [on, reduceMotion, a]);
   return a;
 }
 

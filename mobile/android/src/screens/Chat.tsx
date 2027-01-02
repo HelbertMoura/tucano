@@ -31,11 +31,11 @@ import { Help } from '../app/Help';
 import { Route, useNav, useTabShown } from '../app/Nav';
 import { Refusal, useLive, useStore, type Store } from '../app/Store';
 import { AgentFace, GroupFace, PersonFace, inline, useOpenUrl } from '../ui/Components';
-import { BubbleShape, Flow, Icon, Icons, PillButton, TypingBubble, WorkingDots, type IconName } from '../ui/Design';
+import { BubbleShape, Flow, Icon, Icons, PillButton, TypingBubble, WorkingDots, useReduceMotion, type IconName } from '../ui/Design';
 import { t, tp } from '../ui/L10n';
 import { Activity, Greeting, Sources, Suggestions, activeRun } from '../ui/Presence';
 import { Sheet, TopBar } from '../ui/Scaffolds';
-import { alpha, body, useTheme, type Color } from '../ui/Theme';
+import { alpha, body, softShadow, useTheme, type Color } from '../ui/Theme';
 import { When } from '../ui/When';
 import { ChannelSettings } from './Channels';
 import { Composer } from './TalkComposer';
@@ -337,9 +337,53 @@ export function ChatScreen({ conversationId, threadRootId }: { conversationId: s
       <View style={{ flex: 1, alignSelf: 'stretch' }}>
         <MessageList onQuote={(text) => quote.current?.(text)} key={`${conversationId}|${threadRootId ?? ''}`} conversationId={conversationId} threadRootId={threadRootId} all={all} backstage={behind.size > 0 ? { open, toggle: () => setShowBackstage(!open) } : null} />
       </View>
-      {reading && <Pressable accessibilityRole="button" onPress={stopReading} style={{alignSelf:'center', padding:12}}>
-        <Text style={[body(15,'semibold'),{color:T.actionText}]}>{t('Parar leitura')}</Text>
-      </Pressable>}
+      {reading ? (
+        <View style={{ paddingHorizontal: 14, paddingTop: 6 }}>
+          <View
+            accessibilityLiveRegion="polite"
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 10,
+              backgroundColor: T.panel,
+              borderRadius: 999,
+              borderWidth: 1,
+              borderColor: T.dark ? alpha(T.text, 0.1) : alpha(T.border, 0.75),
+              paddingLeft: 14,
+              paddingRight: 6,
+              paddingVertical: 6,
+              ...softShadow(8, 0.08, 3),
+            }}
+          >
+            <View style={{ width: 28, height: 28, borderRadius: 14, backgroundColor: T.accentSoft, alignItems: 'center', justifyContent: 'center' }}>
+              <Icon name={Icons.VolumeUp} size={16} color={T.actionText} />
+            </View>
+            <Text numberOfLines={1} style={[body(14, 'semibold'), { color: T.text, flex: 1 }]}>
+              {t('Lendo resposta')}
+            </Text>
+            <Pressable
+              onPress={stopReading}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel={t('Parar leitura')}
+              android_ripple={{ color: alpha(T.text, 0.12) }}
+              style={{
+                minHeight: 34,
+                paddingHorizontal: 14,
+                borderRadius: 999,
+                overflow: 'hidden',
+                backgroundColor: T.chip,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 5,
+              }}
+            >
+              <Icon name={Icons.Stop} size={14} color={T.text} />
+              <Text style={[body(13, 'bold'), { color: T.text }]}>{t('Parar')}</Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : null}
       <Composer quoteRef={quote} key={conversationId + '|' + threadRootId} conversationId={conversationId} thread={threadRootId} />
       {channelSettings ? <ChannelSettings id={conversationId} onDismiss={() => setChannelSettings(false)} /> : null}
       {gallery && <GalleryPanel chat={conversationId} close={() => showGallery(false)} />}
@@ -601,6 +645,29 @@ function together(a: Message, b: Message): boolean {
   return deepEqual(a.author, b.author) && b.at - a.at < 5 * 60_000 && a.run?.isWorking !== true;
 }
 
+function HeaderPulseDot({ color }: { color: string }) {
+  const reduceMotion = useReduceMotion();
+  const opacity = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    if (reduceMotion) {
+      opacity.setValue(1);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(opacity, { toValue: 0.35, duration: 650, easing: standard, useNativeDriver: true }),
+        Animated.timing(opacity, { toValue: 1, duration: 650, easing: standard, useNativeDriver: true }),
+      ]),
+    );
+    loop.start();
+    return () => {
+      loop.stop();
+      opacity.setValue(1);
+    };
+  }, [reduceMotion, opacity]);
+  return <Animated.View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: color, opacity }} />;
+}
+
 /** Who you're talking to, in the bar: a channel's faces and who's working, or the agent and what it's doing. */
 function ChatHeader({ c, openChannel }: { c: Conversation; openChannel: () => void }) {
   const store = useStore();
@@ -630,6 +697,7 @@ function ChatHeader({ c, openChannel }: { c: Conversation; openChannel: () => vo
   const a = store.agent(c.name);
   if (a == null) return null;
   const working = store.isWorking(a.id);
+  const agentColor = T.agent(a.color, a.customColor);
   const hint = t('Abre a página de %@', a.name);
   return (
     <Pressable
@@ -638,16 +706,32 @@ function ChatHeader({ c, openChannel }: { c: Conversation; openChannel: () => vo
       accessibilityHint={hint}
       style={{ alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', gap: 10 }}
     >
-      <AgentFace agent={a} size={40} working={working} />
+      <View
+        style={{
+          width: 44,
+          height: 44,
+          borderRadius: 15,
+          backgroundColor: alpha(agentColor, T.dark ? 0.2 : 0.14),
+          borderWidth: 1,
+          borderColor: alpha(agentColor, T.dark ? 0.34 : 0.22),
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <AgentFace agent={a} size={38} working={working} />
+      </View>
       <View style={{ flexShrink: 1 }}>
         <Text numberOfLines={1} ellipsizeMode="tail" style={[body(17, 'bold'), { color: T.text }]}>{a.name}</Text>
-        <Text
-          numberOfLines={1}
-          ellipsizeMode="tail"
-          style={[body(13, working ? 'semibold' : 'normal'), { color: working ? T.actionText : T.agentText(a.color, a.customColor) }]}
-        >
-          {working ? Activity.word(activeRun(store, a.id)) : a.role}
-        </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+          {working ? <HeaderPulseDot color={T.action} /> : null}
+          <Text
+            numberOfLines={1}
+            ellipsizeMode="tail"
+            style={[body(13, working ? 'semibold' : 'normal'), { color: working ? T.actionText : T.agentText(a.color, a.customColor), flexShrink: 1 }]}
+          >
+            {working ? Activity.word(activeRun(store, a.id)) : a.role}
+          </Text>
+        </View>
       </View>
     </Pressable>
   );

@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type ComponentRef, type ReactNode, type Ref } from 'react';
 import {
+  AccessibilityInfo,
   ActivityIndicator,
   Animated,
   Easing,
@@ -59,7 +60,7 @@ const rounded = {
   SignalWifiStatusbarConnectedNoInternet4: 'signal-wifi-statusbar-connected-no-internet-4',
   SmartDisplay: 'smart-display', Stop: 'stop', TableChart: 'table-chart', Tag: 'tag', TextSnippet: 'text-snippet',
   TouchApp: 'touch-app', TripOrigin: 'trip-origin', Undo: 'undo', UnfoldMore: 'unfold-more', Update: 'update',
-  Upload: 'upload', Verified: 'verified', VerifiedUser: 'verified-user', VpnKey: 'vpn-key', Warning: 'warning',
+  Upload: 'upload', Verified: 'verified', VerifiedUser: 'verified-user', VolumeUp: 'volume-up', VpnKey: 'vpn-key', Warning: 'warning',
   WbSunny: 'wb-sunny', Web: 'web', WifiOff: 'wifi-off', WifiTethering: 'wifi-tethering',
   WorkspacePremium: 'workspace-premium', ZoomOutMap: 'zoom-out-map',
 } as const satisfies Record<string, keyof typeof roundGlyphs>;
@@ -695,4 +696,23 @@ export function HoldToApprove({ onApprove }: { onApprove: () => void }) {
 /** A row of things that wrap to the next line when they don't fit (Flow on the iPhone). */
 export function Flow({ spacing = 8, style, children }: { spacing?: number; style?: StyleProp<ViewStyle>; children?: ReactNode }) {
   return <View style={[{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing }, style]}>{children}</View>;
+}
+
+/** Tracks the system's Reduce Motion preference so pulsing/animated indicators stay still when enabled. */
+export function useReduceMotion(): boolean {
+  const [reduced, setReduced] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then((enabled) => { if (alive) setReduced(Boolean(enabled)); })
+      .catch(() => {});
+    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', (enabled) => {
+      if (alive) setReduced(Boolean(enabled));
+    });
+    return () => {
+      alive = false;
+      sub.remove();
+    };
+  }, []);
+  return reduced;
 }
