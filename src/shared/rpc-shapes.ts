@@ -9,10 +9,11 @@ import type { Method } from './rpc'
 export const SHAPES: Record<Method, Record<string, string>> = {
   markRead: { conversationId: 's' },
   snapshot: {},
+  roster: { includeArchived: 'b?' },
   artifactText: { id: 's' },
   revealArtifact: { id: 's' },
   saveArtifact: { id: 's' },
-  sendMessage: { conversationId: 's', text: 's', images: 'a?', files: 'a?', threadId: 's?', mode: 's?', steerTo: 's?' },
+  sendMessage: { conversationId: 's', text: 's', images: 'a?', files: 'a?', threadId: 's?', mode: 's?', steerTo: 's?', clientMessageId: 's?' },
   typing: { conversationId: 's', threadId: 's?', opened: 'b?' },
   olderMessages: { conversationId: 's', before: 'n', through: 's?' },
   threadMessages: { rootId: 's' },

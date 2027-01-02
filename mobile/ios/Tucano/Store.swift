@@ -162,7 +162,7 @@ final class Store {
         return draft
     }
 
-    private func keepDraft(_ text: String, _ conversationId: String, thread: String?) {
+    func keepDraft(_ text: String, _ conversationId: String, thread: String? = nil) {
         let key = conversationId + "|" + (thread ?? "")
         guard !stopped && phase != .signedOut else { return }
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text

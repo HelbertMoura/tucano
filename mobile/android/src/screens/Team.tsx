@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  Animated,
   BackHandler,
+  Easing,
   FlatList,
   Pressable,
   ScrollView,
@@ -14,11 +16,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import Svg, { Rect } from 'react-native-svg';
 import { Route, useNav, useTabShown } from '../app/Nav';
+import { useOpenSpeak } from '../app/SpeakContext';
 import { Refusal, useStore, type Store } from '../app/Store';
 import { delay } from '../core/L';
 import { Author, arr, at, obj, plain, type Agent, type Connector, type Routine } from '../core/Models';
 import { AgentFace } from '../ui/Components';
-import { GroupLabel, Icon, IconTile, Icons, WorkingRing, type IconName } from '../ui/Design';
+import { Chip, GroupLabel, Icon, IconTile, Icons, WorkingRing, useReduceMotion, type IconName } from '../ui/Design';
 import { L10n, t } from '../ui/L10n';
 import { inPlush, isDrawn } from '../core/Plush';
 import { DrawnAgent } from '../ui/Avatars';
@@ -29,6 +32,7 @@ import { When } from '../ui/When';
 import { AgentEditor, Models } from './AgentEditor';
 import { BrowserCard, ComputerCard } from './AgentPanels';
 import { Autonomy, AutonomyScreen } from './Autonomy';
+import { filterTeamAgents, formatTeamCounts, summarizeTeamCounts, type TeamActivityFilter } from './EditorialModels';
 import { OrgEntry } from './OrgScreen';
 import { PeopleContent } from './People';
 import { RoutineEditor } from './RoutineEditor';
@@ -45,21 +49,35 @@ export function TeamScreen() {
   const haptics = rememberHaptics();
   const { width } = useWindowDimensions();
   const [part, setPart] = useState(0); // 0 Agentes, 1 Pessoas, 2 Wiki
+  const [activityFilter, setActivityFilter] = useState<TeamActivityFilter>('all');
   const [creating, setCreating] = useState(false);
   const [meeting, setMeeting] = useState(false); // the Tuca making a new agent with you
   const [inviting, setInviting] = useState(false);
   const [menu, setMenu] = useState(false);
 
+  const getKind = (a: Agent) => presenceOf(store, a.id).kind;
+  const counts = summarizeTeamCounts(store.team, getKind);
+  const rosterSummary = formatTeamCounts(counts, t);
+  const effectiveFilter = store.team.length > 2 ? activityFilter : 'all';
+  const filteredAgents = filterTeamAgents(store.team, effectiveFilter, getKind);
+
   type Cell = { key: string; agent: Agent | null };
-  const cells: Cell[] = store.team.map((a) => ({ key: a.id, agent: a }));
-  if (store.isAdmin) cells.push({ key: 'new', agent: null });
+  const cells: Cell[] = filteredAgents.map((a) => ({ key: a.id, agent: a }));
+  if (store.isAdmin && effectiveFilter === 'all') cells.push({ key: 'new', agent: null });
   const cellWidth = (width - 40 - 12) / 2;
 
   return (
     <View style={{ flex: 1, backgroundColor: T.bg, paddingTop: insets.top }}>
       <View style={{ paddingHorizontal: 20, paddingTop: 8, paddingBottom: part === 0 ? 0 : 10, gap: 16 }}>
-        <View style={{ flexDirection: 'row', minHeight: 44, alignItems: 'center' }}>
-          <Text accessibilityRole="header" style={[display(34, 'black'), { color: T.text, flex: 1 }]}>{t('Time')}</Text>
+        <View style={{ flexDirection: 'row', minHeight: 44, alignItems: 'flex-start', gap: 12 }}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text accessibilityRole="header" style={[display(34, 'black'), { color: T.text }]}>{t('Time')}</Text>
+            {rosterSummary != null ? (
+              <Text numberOfLines={1} ellipsizeMode="tail" style={[body(13, 'semibold'), { color: counts.working > 0 ? T.actionText : T.text2 }]}>
+                {rosterSummary}
+              </Text>
+            ) : null}
+          </View>
           {/* The round button by the title: what to add in the part you're in. */}
           {part === 1 ? (
             store.isAdmin ? <RoundInkButton icon={Icons.PersonAdd} label={t('Convidar')} onClick={() => setInviting(true)} /> : null
@@ -98,6 +116,34 @@ export function TeamScreen() {
             if (part !== i) { haptics.selection(); setPart(i); }
           }}
         />
+        {part === 0 && store.team.length > 2 ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -20 }} contentContainerStyle={{ paddingHorizontal: 20, gap: 8, paddingBottom: 4 }}>
+            <Chip
+              title={t('Todos')}
+              selected={activityFilter === 'all'}
+              onClick={() => {
+                if (activityFilter !== 'all') haptics.selection();
+                setActivityFilter('all');
+              }}
+            />
+            <Chip
+              title={counts.working > 0 ? t('Trabalhando (%lld)', counts.working) : t('Trabalhando')}
+              selected={activityFilter === 'working'}
+              onClick={() => {
+                if (activityFilter !== 'working') haptics.selection();
+                setActivityFilter('working');
+              }}
+            />
+            <Chip
+              title={counts.waiting > 0 ? t('Esperando (%lld)', counts.waiting) : t('Esperando')}
+              selected={activityFilter === 'waiting'}
+              onClick={() => {
+                if (activityFilter !== 'waiting') haptics.selection();
+                setActivityFilter('waiting');
+              }}
+            />
+          </ScrollView>
+        ) : null}
       </View>
       {part === 1 ? (
         <Refreshable onRefresh={() => store.reload()} style={{ flex: 1 }}>
@@ -118,11 +164,20 @@ export function TeamScreen() {
               keyExtractor={(c) => c.key}
               numColumns={2}
               refreshControl={refresh}
-              contentContainerStyle={{ paddingLeft: 20, paddingRight: 20, paddingTop: 18, paddingBottom: 20 }}
+              contentContainerStyle={{ paddingLeft: 20, paddingRight: 20, paddingTop: store.team.length > 2 ? 12 : 18, paddingBottom: 20 }}
               columnWrapperStyle={{ gap: 12, alignItems: 'flex-start' }}
               ItemSeparatorComponent={() => <View style={{ height: 12 }} />}
               // Who answers to whom, on top of the cards, once there are two to arrange.
-              ListHeaderComponent={store.org && store.team.length > 1 ? <View style={{ marginBottom: 12 }}><OrgEntry /></View> : undefined}
+              ListHeaderComponent={store.org && store.team.length > 1 && effectiveFilter === 'all' ? <View style={{ marginBottom: 12 }}><OrgEntry /></View> : undefined}
+              ListEmptyComponent={
+                effectiveFilter !== 'all' ? (
+                  <View style={{ paddingVertical: 48, alignItems: 'center', gap: 8 }}>
+                    <Text style={[body(15, 'semibold'), { color: T.text3, textAlign: 'center' }]}>
+                      {effectiveFilter === 'working' ? t('Ninguém trabalhando agora') : t('Ninguém esperando agora')}
+                    </Text>
+                  </View>
+                ) : undefined
+              }
               renderItem={({ item }) => (
                 <View style={{ width: cellWidth }}>
                   {item.agent != null ? <AgentCard store={store} a={item.agent} /> : <NewAgentCard onClick={() => setMeeting(true)} />}
@@ -138,28 +193,113 @@ export function TeamScreen() {
   );
 }
 
+function PulseStatusDot({ color }: { color: string }) {
+  const reduceMotion = useReduceMotion();
+  const opacity = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    if (reduceMotion) {
+      opacity.setValue(1);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(opacity, { toValue: 0.35, duration: 650, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
+        Animated.timing(opacity, { toValue: 1, duration: 650, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
+      ]),
+    );
+    loop.start();
+    return () => {
+      loop.stop();
+      opacity.setValue(1);
+    };
+  }, [reduceMotion, opacity]);
+  return <Animated.View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: color, opacity }} />;
+}
+
 function AgentCard({ store, a }: { store: Store; a: Agent }) {
   const T = useTheme();
   const nav = useNav();
+  const haptics = rememberHaptics();
+  const openSpeak = useOpenSpeak();
   const presence = presenceOf(store, a.id);
+  const working = Presence.isWorking(presence);
   const waiting = presence.kind === 'waiting';
+  const agentColor = T.agent(a.color, a.customColor);
+  const pillLabel = working ? t('Trabalhando') : waiting ? t('Esperando') : t('Livre');
+
   return (
-    <Pressable
-      onPress={() => nav.open(Route.Agent(a.id))}
-      accessible
-      android_ripple={{ color: alpha(T.text, 0.12) }}
-      style={{ alignSelf: 'stretch', minHeight: 196, borderRadius: 28, overflow: 'hidden', backgroundColor: T.agentSoft(a.color, a.customColor), padding: 16, justifyContent: 'space-between' }}
+    <View
+      style={{
+        alignSelf: 'stretch',
+        minHeight: 204,
+        borderRadius: 28,
+        overflow: 'hidden',
+        backgroundColor: T.agentSoft(a.color, a.customColor),
+        borderWidth: 1,
+        borderColor: alpha(agentColor, T.dark ? 0.25 : 0.14),
+      }}
     >
-      <View>
-        <AgentFace agent={a} size={64} working={Presence.isWorking(presence)} />
-        <Text numberOfLines={1} ellipsizeMode="tail" style={[display(22, 'black'), { color: T.text, marginTop: 14 }]}>{a.name}</Text>
-        <Text numberOfLines={2} ellipsizeMode="tail" style={[body(13, 'semibold'), { color: T.agentText(a.color, a.customColor) }]}>{a.role}</Text>
-        <View style={{ height: 8 }} />
-      </View>
-      <Text numberOfLines={1} style={[body(13, waiting ? 'semibold' : 'normal'), { color: waiting ? T.actionText : T.text2 }]}>
-        {Presence.line(presence)}
-      </Text>
-    </Pressable>
+      <Pressable
+        onPress={() => nav.open(Route.Agent(a.id))}
+        accessible
+        accessibilityRole="button"
+        accessibilityLabel={`${a.name}, ${a.role}, ${Presence.line(presence)}`}
+        android_ripple={{ color: alpha(T.text, 0.12) }}
+        style={{ flex: 1, padding: 16, justifyContent: 'space-between' }}
+      >
+        <View style={{ paddingRight: 42, minHeight: 28, flexDirection: 'row', alignItems: 'center' }}>
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 5,
+              borderRadius: 999,
+              paddingHorizontal: 9,
+              paddingVertical: 4,
+              backgroundColor: working || waiting ? alpha(T.panel, T.dark ? 0.88 : 0.92) : alpha(T.panel, T.dark ? 0.45 : 0.6),
+            }}
+          >
+            {working ? <PulseStatusDot color={T.action} /> : null}
+            {waiting ? <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: T.action }} /> : null}
+            <Text
+              numberOfLines={1}
+              style={[body(11, working || waiting ? 'bold' : 'semibold'), { color: working || waiting ? T.actionText : T.text2 }]}
+            >
+              {pillLabel}
+            </Text>
+          </View>
+        </View>
+        <View style={{ marginTop: 10 }}>
+          <AgentFace agent={a} size={64} working={working} />
+          <Text numberOfLines={1} ellipsizeMode="tail" style={[display(22, 'black'), { color: T.text, marginTop: 12 }]}>{a.name}</Text>
+          <Text numberOfLines={2} ellipsizeMode="tail" style={[body(13, 'semibold'), { color: T.agentText(a.color, a.customColor) }]}>{a.role}</Text>
+        </View>
+      </Pressable>
+      <Pressable
+        onPress={() => {
+          haptics.impact();
+          openSpeak({ agentId: a.id });
+        }}
+        hitSlop={4}
+        accessibilityRole="button"
+        accessibilityLabel={t('Falar com %@', a.name)}
+        accessibilityHint={t('Abre o comando por voz para %@', a.name)}
+        android_ripple={{ color: alpha('#FFFFFF', 0.22), borderless: true }}
+        style={{
+          position: 'absolute',
+          top: 14,
+          right: 14,
+          width: 36,
+          height: 36,
+          borderRadius: 18,
+          backgroundColor: T.action,
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <Icon name={Icons.Mic} size={17} color="#FFFFFF" />
+      </Pressable>
+    </View>
   );
 }
 

@@ -133,6 +133,7 @@ export const roundGlyphs = {
   'upload': 0xf09b,
   'verified': 0xef76,
   'verified-user': 0xe8e8,
+  'volume-up': 0xe050,
   'vpn-key': 0xe0da,
   'warning': 0xe002,
   'wb-sunny': 0xe430,

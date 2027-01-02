@@ -1,19 +1,28 @@
 import { FindResults } from './Find';
-import { useRef, useState, type ComponentRef, type ReactNode, type RefObject } from 'react';
-import { FlatList, Keyboard, Pressable, ScrollView, Text, TextInput, View, type StyleProp, type ViewStyle } from 'react-native';
+import { useEffect, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from 'react';
+import { Animated, Easing, FlatList, Keyboard, Pressable, ScrollView, Text, TextInput, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Author, type Agent, type Conversation, type Message } from '../core/Models';
 import { Route, useNav } from '../app/Nav';
 import { useStore, type Store } from '../app/Store';
 import { AgentFace, GroupFace, PersonFace } from '../ui/Components';
-import { Chip, Field, Icon, Icons } from '../ui/Design';
+import { Chip, Field, Icon, Icons, useReduceMotion } from '../ui/Design';
 import { t } from '../ui/L10n';
 import { Activity } from '../ui/Presence';
 import { alpha, body, display, useTheme } from '../ui/Theme';
 import { When } from '../ui/When';
 import { AnimatedVisibility } from './Chat';
 import { NewChannelSheet, NewConversationSheet } from './Channels';
+import { formatChatsSubtitle, splitPinnedConversations } from './EditorialModels';
 import { DropdownMenu, MenuChoice, Refreshable, RoundInkButton, rememberHaptics } from './TeamKit';
+
+function isConversationWorking(store: Store, c: Conversation): boolean {
+  return c.isChannel ? c.members.some((id) => store.isWorking(id)) : store.isWorking(c.name);
+}
+
+type ChatListItem =
+  | { readonly kind: 'section'; readonly key: string; readonly title: string }
+  | { readonly kind: 'chat'; readonly key: string; readonly conversation: Conversation };
 
 /** Channels and direct messages, the latest first: who's working shows it, what's new is counted. (ChatsScreen) */
 export function ChatsScreen() {
@@ -30,6 +39,10 @@ export function ChatsScreen() {
   const [newChannel, setNewChannel] = useState(false);
   const [newConversation, setNewConversation] = useState(false);
 
+  const unreadCount = store.conversations.filter((c) => c.unread > 0).length;
+  const workingCount = store.conversations.filter((c) => isConversationWorking(store, c)).length;
+  const subtitle = formatChatsSubtitle(unreadCount, workingCount, t);
+
   const people = filter === 'People' ? withPeople(store) : new Set<string>();
   const needle = search.toLowerCase();
   const shown = store.recentConversations.filter((c) => (search.length === 0 || store.title(c).toLowerCase().includes(needle)) && kept(store, filter, c, people));
@@ -38,10 +51,35 @@ export function ChatsScreen() {
   // People only on a Tucano with people.
   const filters: ChatFilter[] = store.isShared ? ChatFilters : ['All', 'Unread', 'Agents', 'Channels'];
 
+  const listItems: ChatListItem[] = (() => {
+    if (filter === 'All' && search.length === 0 && store.chatPins.size > 0) {
+      const split = splitPinnedConversations(shown, store.chatPins);
+      if (split.pinned.length > 0) {
+        const items: ChatListItem[] = [
+          { kind: 'section', key: 'sec-pinned', title: t('Fixadas') },
+          ...split.pinned.map((conversation): ChatListItem => ({ kind: 'chat', key: `chat-${conversation.id}`, conversation })),
+        ];
+        if (split.recent.length > 0) {
+          items.push({ kind: 'section', key: 'sec-recent', title: t('Recentes') });
+          items.push(...split.recent.map((conversation): ChatListItem => ({ kind: 'chat', key: `chat-${conversation.id}`, conversation })));
+        }
+        return items;
+      }
+    }
+    return shown.map((conversation): ChatListItem => ({ kind: 'chat', key: `chat-${conversation.id}`, conversation }));
+  })();
+
   const head = (
     <View>
-      <View style={{ paddingTop: 8, paddingHorizontal: 20, flexDirection: 'row', alignItems: 'center' }}>
-        <Text accessibilityRole="header" style={[display(34, 'black'), { color: T.text, flex: 1 }]}>{t('Conversas')}</Text>
+      <View style={{ paddingTop: 8, paddingHorizontal: 20, flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}>
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text accessibilityRole="header" style={[display(34, 'black'), { color: T.text }]}>{t('Conversas')}</Text>
+          {subtitle != null ? (
+            <Text numberOfLines={1} ellipsizeMode="tail" style={[body(13, 'semibold'), { color: workingCount > 0 ? T.actionText : T.text2 }]}>
+              {subtitle}
+            </Text>
+          ) : null}
+        </View>
         <View>
           <RoundInkButton icon={Icons.Add} label={t('Nova conversa')} onClick={() => setMenu(true)} />
           <DropdownMenu expanded={menu} onDismissRequest={() => setMenu(false)} containerColor={T.panel}>
@@ -55,7 +93,7 @@ export function ChatsScreen() {
         {filters.map((f) => (
           <Chip
             key={f}
-            title={title(f)}
+            title={f === 'Unread' && unreadCount > 0 ? t('Não lidas (%lld)', unreadCount) : title(f)}
             selected={filter === f}
             onClick={() => {
               if (filter !== f) haptics.selection();
@@ -84,13 +122,22 @@ export function ChatsScreen() {
     <>
       <Refreshable onRefresh={() => store.reload()} modifier={{ flex: 1, backgroundColor: T.bg, paddingTop: insets.top }}>
         <FlatList
-          data={shown}
-          keyExtractor={(c) => c.id}
-          renderItem={({ item: c }) => (
-            <View style={{ paddingHorizontal: 10, paddingBottom: 4 }}>
-              <ChatRow store={store} c={c} open={() => nav.open(Route.Chat(c.id))} />
-            </View>
-          )}
+          data={listItems}
+          keyExtractor={(item) => item.key}
+          renderItem={({ item }) =>
+            item.kind === 'section' ? (
+              <Text
+                accessibilityRole="header"
+                style={[body(12, 'bold'), { color: T.text3, letterSpacing: 0.6, paddingHorizontal: 20, paddingTop: item.key === 'sec-recent' ? 14 : 4, paddingBottom: 6 }]}
+              >
+                {item.title.toUpperCase()}
+              </Text>
+            ) : (
+              <View style={{ paddingHorizontal: 10, paddingBottom: 4 }}>
+                <ChatRow store={store} c={item.conversation} open={() => nav.open(Route.Chat(item.conversation.id))} />
+              </View>
+            )
+          }
           ListHeaderComponent={head}
           ListFooterComponent={search && filter === 'All' ? <FindResults query={search}/> : undefined}
           ListEmptyComponent={search && filter === 'All' ? undefined :
@@ -217,11 +264,34 @@ function writer(store: Store, c: Conversation): string | null {
   return busy.length > 1 ? t('%@ e mais %lld', busy[0], busy.length - 1) : (busy[0] ?? null);
 }
 
+function ActivityDot({ color }: { color: string }) {
+  const reduceMotion = useReduceMotion();
+  const opacity = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    if (reduceMotion) {
+      opacity.setValue(1);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(opacity, { toValue: 0.35, duration: 650, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
+        Animated.timing(opacity, { toValue: 1, duration: 650, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
+      ]),
+    );
+    loop.start();
+    return () => {
+      loop.stop();
+      opacity.setValue(1);
+    };
+  }, [reduceMotion, opacity]);
+  return <Animated.View style={{ width: 7, height: 7, borderRadius: 3.5, backgroundColor: color, opacity }} />;
+}
+
 function ChatRow({ store, c, open }: { store: Store; c: Conversation; open: () => void }) {
   const T = useTheme();
   const last = store.last(c.id);
   const author = last != null ? store.agent(Author.agentId(last.author)) : null;
-  const busy = c.isChannel ? c.members.some((id) => store.isWorking(id)) : store.isWorking(c.name);
+  const busy = isConversationWorking(store, c);
   const run = store.working.find((m) => m.conversationId === c.id)?.run ?? null;
   const unreadLabel = t('%lld novas', c.unread);
   let line: ReactNode;
@@ -229,9 +299,12 @@ function ChatRow({ store, c, open }: { store: Store; c: Conversation; open: () =
     const word = Activity.word(run);
     const who = c.isChannel ? writer(store, c) : null;
     line = (
-      <Text numberOfLines={1} ellipsizeMode="tail" style={[body(15, 'semibold'), { color: T.actionText, flex: 1 }]}>
-        {c.isChannel ? (who != null ? `${who} · ${word}` : word) : word}
-      </Text>
+      <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+        <ActivityDot color={T.action} />
+        <Text numberOfLines={1} ellipsizeMode="tail" style={[body(15, 'semibold'), { color: T.actionText, flex: 1 }]}>
+          {c.isChannel ? (who != null ? `${who} · ${word}` : word) : word}
+        </Text>
+      </View>
     );
   } else {
     line = (
@@ -244,7 +317,19 @@ function ChatRow({ store, c, open }: { store: Store; c: Conversation; open: () =
     <Pressable
       onPress={open}
       android_ripple={{ color: alpha(T.text, 0.08) }}
-      style={{ alignSelf: 'stretch', borderRadius: 22, overflow: 'hidden', backgroundColor: busy ? T.panel : 'transparent', paddingVertical: 12, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', gap: 14 }}
+      style={{
+        alignSelf: 'stretch',
+        borderRadius: 22,
+        overflow: 'hidden',
+        backgroundColor: busy ? T.panel : 'transparent',
+        borderWidth: busy ? 1 : 0,
+        borderColor: busy ? (T.dark ? alpha(T.text, 0.08) : alpha(T.border, 0.55)) : 'transparent',
+        paddingVertical: 12,
+        paddingHorizontal: 10,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 14,
+      }}
     >
       <ChatFace store={store} c={c} busy={busy} />
       <View style={{ flex: 1, gap: 2 }}>

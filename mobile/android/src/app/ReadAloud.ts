@@ -1,6 +1,7 @@
 import * as Speech from 'expo-speech'
 import { useSyncExternalStore } from 'react'
 import { L10n } from '../ui/L10n'
+import { sanitizeSpeechReply } from './VoiceWiring'
 
 const listeners = new Set<() => void>()
 let active = false
@@ -24,6 +25,11 @@ export function stopReading() {
   update(false)
 }
 export async function readAloud(text: string, failed: () => void) {
+  const sanitized = sanitizeSpeechReply(text, L10n.isEnglish)
+  if (sanitized.length === 0) {
+    stopReading()
+    return
+  }
   const id = ++session
   const finish = () => {
     if (id === session) update(false)
@@ -39,7 +45,7 @@ export async function readAloud(text: string, failed: () => void) {
     if (id !== session) return
     update(true)
     const limit = Math.min(Speech.maxSpeechInputLength || 3000, 3000)
-    const parts = Array.from(text)
+    const parts = Array.from(sanitized)
     const next = () => {
       if (id !== session) return
       if (!parts.length) {

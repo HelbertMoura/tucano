@@ -1,11 +1,13 @@
 import { type ReactNode } from 'react'
-import { Pressable, type StyleProp, Text, type TextStyle, View } from 'react-native'
+import { Platform, Pressable, type StyleProp, Text, type TextStyle, View } from 'react-native'
+import * as Haptics from 'expo-haptics'
 import Svg, { Line, Rect } from 'react-native-svg'
 import type { Person } from '../core/Models'
 import { personTint } from '../ui/Components'
 import { Icon, Icons } from '../ui/Design'
 import { t } from '../ui/L10n'
 import { body, display, useTheme, alpha, softShadow } from '../ui/Theme'
+import { useOpenSpeak } from './SpeakContext'
 import type { Store } from './Store'
 
 /**
@@ -15,63 +17,107 @@ import type { Store } from './Store'
  */
 export function TabBar({ store, tab, select, reselect }: { store: Store; tab: number; select: (i: number) => void; reselect: (i: number) => void }) {
   const T = useTheme()
+  const openSpeak = useOpenSpeak()
   const unread = store.conversations.reduce((n, c) => n + c.unread, 0)
   const waiting = store.waitingCount
   const pick = (i: number) => (tab === i ? reselect(i) : select(i))
+  const triggerSpeak = () => {
+    if (Platform.OS === 'android') {
+      void Haptics.performAndroidHapticsAsync(Haptics.AndroidHaptics.Context_Click).catch(() => {})
+    } else {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {})
+    }
+    openSpeak()
+  }
   return (
-    <View
-      style={{
-        marginHorizontal: 16,
-        height: 66,
-        borderRadius: 33,
-        backgroundColor: T.ink,
-        paddingHorizontal: 6,
-        flexDirection: 'row',
-        alignItems: 'center',
-        ...softShadow(18, 0.14, 0),
-      }}
-    >
-      <Item
-        i={0}
-        tab={tab}
-        title={t('Hoje')}
-        label={waiting > 0 ? t('%@, %lld esperando', t('Hoje'), waiting) : t('Hoje')}
-        pick={pick}
-        testID="tab-today"
-        badge={
-          waiting > 0 ? (
-            <View
-              style={{
-                transform: [{ translateX: 14 }, { translateY: 2 }],
-                minHeight: 18,
-                minWidth: 18,
-                borderRadius: 9,
-                backgroundColor: T.action,
-                borderWidth: 2,
-                borderColor: T.ink,
-                paddingHorizontal: 3, // Compose's 5, less the border (an RN border takes room)
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <Text style={[body(11, 'bold'), { color: '#FFFFFF' }]}>{`${waiting}`}</Text>
-            </View>
-          ) : null
-        }
-        icon={(selected, color) => <Icon name={selected ? Icons.WbSunny : Icons.Outlined.WbSunny} size={22} color={color} />}
-      />
-      <Item
-        i={1}
-        tab={tab}
-        title={t('Conversas')}
-        label={unread > 0 ? t('%@, mensagens novas', t('Conversas')) : t('Conversas')}
-        pick={pick}
-        testID="tab-chats"
-        badge={unread > 0 ? <View style={{ transform: [{ translateX: 14 }, { translateY: 6 }], width: 9, height: 9, borderRadius: 4.5, backgroundColor: T.accent }} /> : null}
-        icon={(selected, color) => <Icon name={selected ? Icons.Chat : Icons.ChatBubbleOutline} size={21} color={color} />}
-      />
-      <Item i={2} tab={tab} title={t('Time')} label={t('Time')} pick={pick} testID="tab-team" icon={(_, color) => <TeamGlyph color={color} />} />
-      <Item i={3} tab={tab} title={t('Você')} label={t('Você')} pick={pick} testID="tab-you" icon={(_, color) => <YouGlyph person={store.me} color={color} />} />
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14 }}>
+      <View
+        style={{
+          flex: 1,
+          height: 66,
+          borderRadius: 33,
+          backgroundColor: T.ink,
+          borderWidth: 1,
+          borderColor: alpha(T.onInk, T.dark ? 0.12 : 0.04),
+          paddingHorizontal: 4,
+          flexDirection: 'row',
+          alignItems: 'center',
+          ...softShadow(18, 0.14, 0),
+        }}
+      >
+        <Item
+          i={0}
+          tab={tab}
+          title={t('Hoje')}
+          label={waiting > 0 ? t('%@, %lld esperando', t('Hoje'), waiting) : t('Hoje')}
+          pick={pick}
+          testID="tab-today"
+          badge={
+            waiting > 0 ? (
+              <View
+                style={{
+                  transform: [{ translateX: 14 }, { translateY: 2 }],
+                  minHeight: 18,
+                  minWidth: 18,
+                  borderRadius: 9,
+                  backgroundColor: T.action,
+                  borderWidth: 2,
+                  borderColor: T.ink,
+                  paddingHorizontal: 3, // Compose's 5, less the border (an RN border takes room)
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Text style={[body(11, 'bold'), { color: '#FFFFFF' }]}>{`${waiting}`}</Text>
+              </View>
+            ) : null
+          }
+          icon={(selected, color) => <Icon name={selected ? Icons.WbSunny : Icons.Outlined.WbSunny} size={22} color={color} />}
+        />
+        <Item
+          i={1}
+          tab={tab}
+          title={t('Conversas')}
+          label={unread > 0 ? t('%@, mensagens novas', t('Conversas')) : t('Conversas')}
+          pick={pick}
+          testID="tab-chats"
+          badge={unread > 0 ? <View style={{ transform: [{ translateX: 14 }, { translateY: 6 }], width: 9, height: 9, borderRadius: 4.5, backgroundColor: T.accent }} /> : null}
+          icon={(selected, color) => <Icon name={selected ? Icons.Chat : Icons.ChatBubbleOutline} size={21} color={color} />}
+        />
+        <Item i={2} tab={tab} title={t('Time')} label={t('Time')} pick={pick} testID="tab-team" icon={(_, color) => <TeamGlyph color={color} />} />
+        <Item i={3} tab={tab} title={t('Você')} label={t('Você')} pick={pick} testID="tab-you" icon={(_, color) => <YouGlyph person={store.me} color={color} />} />
+      </View>
+      <View
+        style={{
+          width: 56,
+          height: 56,
+          borderRadius: 28,
+          backgroundColor: T.action,
+          ...softShadow(14, 0.22, 6),
+        }}
+      >
+        <Pressable
+          onPress={triggerSpeak}
+          accessibilityRole="button"
+          accessibilityLabel={t('Peça falando')}
+          accessibilityHint={t('Abre o comando por voz para falar com um agente')}
+          testID="tab-speak"
+          android_ripple={{ color: alpha('#FFFFFF', 0.22), borderless: false }}
+          style={{
+            width: 56,
+            height: 56,
+            borderRadius: 28,
+            overflow: 'hidden',
+            backgroundColor: T.action,
+            borderWidth: T.dark ? 1 : 0,
+            borderColor: T.dark ? alpha('#FFFFFF', 0.16) : 'transparent',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <Icon name={Icons.Mic} size={24} color="#FFFFFF" />
+        </Pressable>
+      </View>
     </View>
   )
 }
@@ -109,7 +155,7 @@ function Item({
     >
       <View style={{ alignItems: 'center', gap: 3 }}>
         <View style={{ height: 24, alignItems: 'center', justifyContent: 'center' }}>{icon(selected, color)}</View>
-        <Text numberOfLines={1} style={[body(11, selected ? 'bold' : 'semibold'), { color }]}>
+        <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.78} style={[body(11, selected ? 'bold' : 'semibold'), { color }]}>
           {title}
         </Text>
       </View>

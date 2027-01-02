@@ -20,6 +20,7 @@ import { OrgScreen } from '../screens/OrgScreen'
 import { PeopleScreen } from '../screens/People'
 import { SettingsScreen } from '../screens/Settings'
 import { SkillScreen, SkillsScreen } from '../screens/Skills'
+import { SpeakSheet } from '../screens/SpeakSheet'
 import { AgentScreen, RoutinesScreen, TeamScreen } from '../screens/Team'
 import { InboxScreen, TodayScreen } from '../screens/Today'
 import {
@@ -36,12 +37,17 @@ import { Icon, Icons, type IconName } from '../ui/Design'
 import { t } from '../ui/L10n'
 import { SheetOverlay } from '../ui/Scaffolds'
 import { alpha, body, useTheme } from '../ui/Theme'
-import { Links } from './Links'
+import { Links, useSpeakLink } from './Links'
 import { type Entry, LocalNav, LocalTabShown, Nav, Route, useNavState } from './Nav'
 import { Notifications, useOpening } from './Notifications'
+import { stopReading } from './ReadAloud'
 import type { Server } from './Servers'
+import { LocalOpenSpeak, type SpeakLaunchOptions } from './SpeakContext'
 import { LocalStore, Store, useStore } from './Store'
 import { TabBar } from './TabBar'
+import { deriveVoiceContext, resolveVoiceAgent, suggestVoiceRecipient } from './VoiceWiring'
+
+export { LocalOpenSpeak, useOpenSpeak, type SpeakLaunchOptions } from './SpeakContext'
 
 /**
  * The app, once paired: four tabs on one Tucano, live (Hoje, Conversas, Time, Você). Before
@@ -107,6 +113,42 @@ function Tabs({ switchServer }: { switchServer: () => void }) {
   const [askName, setAskName] = useState(false)
   const askedName = useRef(false)
   const opening = useOpening()
+  const speakLink = useSpeakLink()
+  const pendingDraftsRef = useRef<Map<string, string>>(new Map())
+  const [speakLaunch, setSpeakLaunch] = useState<{
+    open: boolean
+    seq: number
+    initialAgentId: string | null
+    initialText: string | null
+  }>({ open: false, seq: 0, initialAgentId: null, initialText: null })
+
+  const openSpeak = useCallback((opts?: SpeakLaunchOptions) => {
+    stopReading()
+    const agentId = opts?.agentId ?? null
+    const explicitText = opts?.text ?? null
+    let initialText = explicitText
+    if (!(explicitText && explicitText.trim().length > 0) && agentId) {
+      const pending = pendingDraftsRef.current.get(agentId)
+      if (pending && pending.trim().length > 0) {
+        initialText = pending
+      }
+    }
+    setSpeakLaunch((prev) => ({
+      open: true,
+      seq: prev.seq + 1,
+      initialAgentId: agentId,
+      initialText,
+    }))
+  }, [])
+
+  // A `tucano://speak` deep link waits until the server is live so the team roster can resolve `@agent`.
+  useEffect(() => {
+    if (speakLink === null || store.phase !== 'live') return
+    const link = Links.consumeSpeakLink()
+    if (link === null) return
+    const agent = resolveVoiceAgent(link.agent, store.team)
+    openSpeak({ agentId: agent?.id ?? null, text: link.text })
+  }, [speakLink, store.phase, store.team, openSpeak])
 
   // A route asked for from anywhere (a card that made an agent, a reply's header): the open tab takes it.
   useEffect(() => {
@@ -213,32 +255,70 @@ function Tabs({ switchServer }: { switchServer: () => void }) {
   const top = nav.current[nav.current.length - 1]
   // The app's own bar: on every screen but a conversation (its composer sits there), and away while typing.
   const showBar = !keyboard && !Route.isConversation(top?.route)
+  const voiceContext = speakLaunch.open
+    ? deriveVoiceContext(store.chatPins, store.recentConversations, store.team)
+    : { pinnedIds: [], recentAgentIds: [] }
 
   return (
     <LocalNav.Provider value={nav}>
       <LocalOpenUrl.Provider value={openUrl}>
-        <SheetOverlay.Provider value={Overlay}>
-          <View style={{ flex: 1, backgroundColor: T.bg }}>
-            <View style={{ flex: 1 }}>
-              {[0, 1, 2, 3].map((tab) => (
-                <TabStack key={tab} tab={tab} nav={nav} switchServer={switchServer} />
-              ))}
-            </View>
-            {showBar ? (
-              <View style={{ paddingTop: 6, paddingBottom: 6 + insets.bottom, backgroundColor: alpha(T.bg, 0.92) }}>
-                <TabBar store={store} tab={nav.tab} select={(i) => (nav.tab = i)} reselect={(i) => nav.top(i)} />
+        <LocalOpenSpeak.Provider value={openSpeak}>
+          <SheetOverlay.Provider value={Overlay}>
+            <View style={{ flex: 1, backgroundColor: T.bg }}>
+              <View style={{ flex: 1 }}>
+                {[0, 1, 2, 3].map((tab) => (
+                  <TabStack key={tab} tab={tab} nav={nav} switchServer={switchServer} />
+                ))}
               </View>
-            ) : null}
-            <View style={{ position: 'absolute', top: insets.top, left: 0, right: 0, alignItems: 'center' }} pointerEvents="box-none">
-              <Status store={store} switchServer={switchServer} />
-              {store.notice !== null ? <NoticeBanner store={store} notice={store.notice} /> : null}
+              {showBar ? (
+                <View style={{ paddingTop: 6, paddingBottom: 6 + insets.bottom, backgroundColor: alpha(T.bg, 0.92) }}>
+                  <TabBar store={store} tab={nav.tab} select={(i) => (nav.tab = i)} reselect={(i) => nav.top(i)} />
+                </View>
+              ) : null}
+              <View style={{ position: 'absolute', top: insets.top, left: 0, right: 0, alignItems: 'center' }} pointerEvents="box-none">
+                <Status store={store} switchServer={switchServer} />
+                {store.notice !== null ? <NoticeBanner store={store} notice={store.notice} /> : null}
+              </View>
+              {/* Above everything here; each sheet draws it above itself too (SheetOverlay). */}
+              <ProblemBanner store={store} />
             </View>
-            {/* Above everything here; each sheet draws it above itself too (SheetOverlay). */}
-            <ProblemBanner store={store} />
-          </View>
-          {store.page !== null ? <ServerPage url={store.page} onDismiss={() => (store.page = null)} /> : null}
-          {askName ? <NameSheet onDismiss={() => setAskName(false)} /> : null}
-        </SheetOverlay.Provider>
+            {store.page !== null ? <ServerPage url={store.page} onDismiss={() => (store.page = null)} /> : null}
+            {askName ? <NameSheet onDismiss={() => setAskName(false)} /> : null}
+            <SpeakSheet
+              visible={speakLaunch.open}
+              launchKey={speakLaunch.seq}
+              agents={store.team}
+              pinnedIds={voiceContext.pinnedIds}
+              recentAgentIds={voiceContext.recentAgentIds}
+              initialAgentId={speakLaunch.initialAgentId}
+              initialText={speakLaunch.initialText}
+              onSuggestRecipient={(text, roster) => suggestVoiceRecipient(text, roster, voiceContext)}
+              onSend={async (agent, text) => {
+                const id = await store.dm(agent)
+                if (!id) return false
+                const ok = await store.send(text, id)
+                if (ok) {
+                  pendingDraftsRef.current.delete(agent.id)
+                  setSpeakLaunch((prev) => ({ ...prev, open: false, initialAgentId: null, initialText: null }))
+                  nav.open(Route.Chat(id))
+                }
+                return ok
+              }}
+              onCancel={(agent, draftText) => {
+                if (agent && draftText && draftText.trim().length > 0) {
+                  const existingDm = store.conversations.find((c) => !c.isChannel && c.name === agent.id)
+                  if (existingDm) {
+                    store.keepDraft(draftText, existingDm.id, null)
+                    pendingDraftsRef.current.delete(agent.id)
+                  } else {
+                    pendingDraftsRef.current.set(agent.id, draftText)
+                  }
+                }
+                setSpeakLaunch((prev) => ({ ...prev, open: false, initialAgentId: null, initialText: null }))
+              }}
+            />
+          </SheetOverlay.Provider>
+        </LocalOpenSpeak.Provider>
       </LocalOpenUrl.Provider>
     </LocalNav.Provider>
   )

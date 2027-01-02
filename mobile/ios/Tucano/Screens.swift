@@ -5,6 +5,7 @@ import UIKit
 /// Channels and direct messages, the latest first: who's working shows it, what's new is counted.
 struct ChatsScreen: View {
     @Environment(Store.self) private var store
+    @Environment(\.colorScheme) private var colorScheme
     @State private var search = ""
     @State private var filter = Filter.all
     @State private var newChannel = false
@@ -20,10 +21,26 @@ struct ChatsScreen: View {
         if !store.chatPins.isEmpty {
             shown.sort { store.chatPins.contains($0.id) && !store.chatPins.contains($1.id) }
         }
+        let unreadCount = store.conversations.filter { $0.unread > 0 }.count
+        let workingCount = store.conversations.filter { isConversationWorking($0) }.count
+        let subtitle = headerSubtitle(unreadCount: unreadCount, workingCount: workingCount)
+        let pinned = (filter == .all && search.isEmpty && !store.chatPins.isEmpty) ? shown.filter { store.chatPins.contains($0.id) } : []
+        let recent = (filter == .all && search.isEmpty && !pinned.isEmpty) ? shown.filter { !store.chatPins.contains($0.id) } : []
+        let showSections = !pinned.isEmpty
+
         return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                HStack {
-                    Text("Conversas").font(.display(34, .black)).foregroundStyle(Theme.text)
+                HStack(alignment: .top, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Conversas").font(.display(34, .black)).foregroundStyle(Theme.text)
+                            .accessibilityAddTraits(.isHeader)
+                        if let subtitle {
+                            Text(subtitle)
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(workingCount > 0 ? Theme.actionText : Theme.text2)
+                                .lineLimit(1)
+                        }
+                    }
                     Spacer()
                     Menu {
                         Button("Nova conversa", systemImage: "bubble.left") { newConversation = true }
@@ -39,7 +56,10 @@ struct ChatsScreen: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(filters, id: \.self) { f in
-                            Chip(title: title(f), selected: filter == f) {
+                            let chipTitle = (f == .unread && unreadCount > 0)
+                                ? String(localized: "Não lidas (\(unreadCount))")
+                                : title(f)
+                            Chip(title: chipTitle, selected: filter == f) {
                                 UISelectionFeedbackGenerator().selectionChanged()
                                 withAnimation(.spring(duration: 0.3)) { filter = f }
                             }
@@ -52,9 +72,22 @@ struct ChatsScreen: View {
 
                 searchField.padding(.top, 12)
 
-                LazyVStack(spacing: 4) {
-                    ForEach(shown) { c in
-                        NavigationLink(value: Route.chat(c.id)) { row(c) }.buttonStyle(.plain)
+                LazyVStack(alignment: .leading, spacing: 4) {
+                    if showSections {
+                        sectionHeader(String(localized: "Fixadas"), topPadding: 4)
+                        ForEach(pinned) { c in
+                            NavigationLink(value: Route.chat(c.id)) { row(c) }.buttonStyle(.plain)
+                        }
+                        if !recent.isEmpty {
+                            sectionHeader(String(localized: "Recentes"), topPadding: 14)
+                            ForEach(recent) { c in
+                                NavigationLink(value: Route.chat(c.id)) { row(c) }.buttonStyle(.plain)
+                            }
+                        }
+                    } else {
+                        ForEach(shown) { c in
+                            NavigationLink(value: Route.chat(c.id)) { row(c) }.buttonStyle(.plain)
+                        }
                     }
                 }
                 .padding(.top, 14)
@@ -76,6 +109,31 @@ struct ChatsScreen: View {
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $newChannel) { NewChannelSheet { store.go(.chat($0)) } }
         .sheet(isPresented: $newConversation) { NewConversationSheet { store.go(.chat($0)) } }
+    }
+
+    private func isConversationWorking(_ c: Conversation) -> Bool {
+        c.isChannel ? c.members.contains(where: store.isWorking) : store.isWorking(c.name)
+    }
+
+    private func headerSubtitle(unreadCount: Int, workingCount: Int) -> String? {
+        var parts: [String] = []
+        if unreadCount > 0 {
+            parts.append(unreadCount == 1 ? String(localized: "1 não lida") : String(localized: "\(unreadCount) não lidas"))
+        }
+        if workingCount > 0 {
+            parts.append(String(localized: "\(workingCount) trabalhando"))
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    private func sectionHeader(_ text: String, topPadding: CGFloat) -> some View {
+        Text(text.uppercased())
+            .font(.system(size: 12, weight: .bold))
+            .tracking(0.6)
+            .foregroundStyle(Theme.text3)
+            .padding(.top, topPadding)
+            .padding(.bottom, 6)
+            .accessibilityAddTraits(.isHeader)
     }
 
     // People only on a Tucano with people.
@@ -165,9 +223,12 @@ struct ChatsScreen: View {
                 HStack(spacing: 8) {
                     if busy {
                         let word = Activity.word(run)
-                        Text(c.isChannel ? writer(c).map { "\($0) · \(word)" } ?? word : word)
-                            .font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.actionText).lineLimit(1)
-                            .contentTransition(.opacity)
+                        HStack(spacing: 6) {
+                            PulseActivityDot(color: Theme.action, size: 7)
+                            Text(c.isChannel ? writer(c).map { "\($0) · \(word)" } ?? word : word)
+                                .font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.actionText).lineLimit(1)
+                                .contentTransition(.opacity)
+                        }
                     } else {
                         if store.hasMainDraft(c.id) {
                             Text("Rascunho").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.actionText).lineLimit(1)
@@ -189,7 +250,16 @@ struct ChatsScreen: View {
             }
         }
         .padding(.vertical, 12).padding(.horizontal, 10)
-        .background { if busy { RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Theme.panel) } }
+        .background {
+            if busy {
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .fill(Theme.panel)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 22, style: .continuous)
+                            .strokeBorder(colorScheme == .dark ? Theme.text.opacity(0.08) : Theme.border.opacity(0.55), lineWidth: 1)
+                    )
+            }
+        }
         .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .padding(.horizontal, -10)
     }
@@ -247,28 +317,116 @@ struct GroupFace: View {
     }
 }
 
+/// Pulsing activity indicator dot that stays static when Reduce Motion is enabled.
+private struct PulseActivityDot: View {
+    let color: Color
+    var size: CGFloat = 6
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var pulse = false
+
+    var body: some View {
+        Circle()
+            .fill(color)
+            .frame(width: size, height: size)
+            .opacity(reduceMotion ? 1 : (pulse ? 0.35 : 1))
+            .onAppear {
+                guard !reduceMotion else { return }
+                withAnimation(.easeInOut(duration: 0.65).repeatForever(autoreverses: true)) {
+                    pulse = true
+                }
+            }
+            .onChange(of: reduceMotion) { _, reduced in
+                if reduced {
+                    pulse = false
+                } else {
+                    withAnimation(.easeInOut(duration: 0.65).repeatForever(autoreverses: true)) {
+                        pulse = true
+                    }
+                }
+            }
+    }
+}
+
 /// The team: its agents as cards of their color, the people, and what the team knows (the wiki).
 struct TeamScreen: View {
     @Environment(Store.self) private var store
+    @Environment(\.openSpeak) private var openSpeak
+    @Environment(\.colorScheme) private var colorScheme
     @State private var part = 0 // 0 Agentes, 1 Pessoas, 2 Wiki
+    @State private var activityFilter = ActivityFilter.all
     @State private var creating = false
     @State private var meeting = false // the Tuca making a new agent with you
     @State private var inviting = false
     @Namespace private var segment
     private let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
 
+    enum ActivityFilter { case all, working, waiting }
+
+    private var workingCount: Int {
+        store.team.filter { store.presence(of: $0.id).isWorking }.count
+    }
+
+    private var waitingCount: Int {
+        store.team.filter { store.presence(of: $0.id) == .waiting }.count
+    }
+
+    private var rosterSummary: String? {
+        let total = store.team.count
+        guard total > 0 else { return nil }
+        let base = total == 1 ? String(localized: "1 agente") : String(localized: "\(total) agentes")
+        if workingCount > 0 {
+            return "\(base) · \(String(localized: "\(workingCount) trabalhando"))"
+        }
+        return base
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 16) {
-                HStack {
-                    Text("Time").font(.display(34, .black)).foregroundStyle(Theme.text)
+                HStack(alignment: .top, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Time").font(.display(34, .black)).foregroundStyle(Theme.text)
+                            .accessibilityAddTraits(.isHeader)
+                        if let rosterSummary {
+                            Text(rosterSummary)
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(workingCount > 0 ? Theme.actionText : Theme.text2)
+                                .lineLimit(1)
+                        }
+                    }
                     Spacer()
                     action
                 }
                 .frame(minHeight: 44)
                 picker
+                if part == 0, store.team.count > 2 {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            Chip(title: String(localized: "Todos"), selected: activityFilter == .all) {
+                                UISelectionFeedbackGenerator().selectionChanged()
+                                withAnimation(.spring(duration: 0.3)) { activityFilter = .all }
+                            }
+                            Chip(
+                                title: workingCount > 0 ? String(localized: "Trabalhando (\(workingCount))") : String(localized: "Trabalhando"),
+                                selected: activityFilter == .working
+                            ) {
+                                UISelectionFeedbackGenerator().selectionChanged()
+                                withAnimation(.spring(duration: 0.3)) { activityFilter = .working }
+                            }
+                            Chip(
+                                title: waitingCount > 0 ? String(localized: "Esperando (\(waitingCount))") : String(localized: "Esperando"),
+                                selected: activityFilter == .waiting
+                            ) {
+                                UISelectionFeedbackGenerator().selectionChanged()
+                                withAnimation(.spring(duration: 0.3)) { activityFilter = .waiting }
+                            }
+                        }
+                        .padding(.horizontal, 20)
+                    }
+                    .padding(.horizontal, -20)
+                }
             }
-            .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, part == 0 ? 0 : 10)
+            .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, part == 0 ? 4 : 10)
 
             switch part {
             case 1: ScrollView { PeopleContent(inviting: $inviting).padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 120) }.refreshable { await store.reload() }
@@ -341,20 +499,40 @@ struct TeamScreen: View {
             .frame(width: 44, height: 44).background(Theme.ink, in: Circle())
     }
 
+    private var effectiveFilter: ActivityFilter { store.team.count > 2 ? activityFilter : .all }
+
+    private var filteredAgents: [Agent] {
+        switch effectiveFilter {
+        case .all: store.team
+        case .working: store.team.filter { store.presence(of: $0.id).isWorking }
+        case .waiting: store.team.filter { store.presence(of: $0.id) == .waiting }
+        }
+    }
+
     private var agents: some View {
-        ScrollView {
-            if store.org, store.team.count > 1 {
-                NavigationLink(value: Route.org) { OrgEntry() }.buttonStyle(.plain).padding(.horizontal, 20).padding(.top, 18)
+        let shown = filteredAgents
+        return ScrollView {
+            if store.org, store.team.count > 1, effectiveFilter == .all {
+                NavigationLink(value: Route.org) { OrgEntry() }.buttonStyle(.plain).padding(.horizontal, 20).padding(.top, 12)
             }
-            LazyVGrid(columns: columns, spacing: 12) {
-                ForEach(store.team) { a in
-                    NavigationLink(value: Route.agent(a.id)) { card(a) }.buttonStyle(.plain)
+            if shown.isEmpty && effectiveFilter != .all {
+                Text(effectiveFilter == .working ? String(localized: "Ninguém trabalhando agora") : String(localized: "Ninguém esperando agora"))
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Theme.text3)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 48)
+                    .padding(.horizontal, 20)
+            } else {
+                LazyVGrid(columns: columns, spacing: 12) {
+                    ForEach(shown) { a in
+                        card(a)
+                    }
+                    if store.isAdmin && effectiveFilter == .all {
+                        Button { meeting = true } label: { newAgent }.buttonStyle(.plain)
+                    }
                 }
-                if store.isAdmin {
-                    Button { meeting = true } label: { newAgent }.buttonStyle(.plain)
-                }
+                .padding(.horizontal, 20).padding(.top, store.team.count > 2 ? 12 : 18).padding(.bottom, 20)
             }
-            .padding(.horizontal, 20).padding(.top, store.team.count > 1 ? 12 : 18).padding(.bottom, 20)
         }
         .refreshable { await store.reload() }
     }
@@ -362,19 +540,69 @@ struct TeamScreen: View {
     private func card(_ a: Agent) -> some View {
         let presence = store.presence(of: a.id)
         let working = presence.isWorking
-        return VStack(alignment: .leading, spacing: 0) {
-            AgentFace(agent: a, size: 64, working: working)
-            Text(a.name).font(.display(22, .black)).foregroundStyle(Theme.text).lineLimit(1).minimumScaleFactor(0.8).padding(.top, 14)
-            Text(a.role).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.agentText(a.color, custom: a.customColor)).lineLimit(2)
-            Spacer(minLength: 8)
-            Text(presence.line).font(.system(size: 13, weight: presence == .waiting ? .semibold : .regular))
-                .foregroundStyle(presence == .waiting ? Theme.actionText : Theme.text2).lineLimit(1)
+        let waiting = presence == .waiting
+        let agentColor = Theme.agent(a.color, custom: a.customColor)
+        let pillLabel = working ? String(localized: "Trabalhando") : waiting ? String(localized: "Esperando") : String(localized: "Livre")
+
+        return ZStack(alignment: .topTrailing) {
+            NavigationLink(value: Route.agent(a.id)) {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 5) {
+                        if working {
+                            PulseActivityDot(color: Theme.action, size: 6)
+                        } else if waiting {
+                            Circle().fill(Theme.action).frame(width: 6, height: 6)
+                        }
+                        Text(pillLabel)
+                            .font(.system(size: 11, weight: (working || waiting) ? .bold : .semibold))
+                            .foregroundStyle((working || waiting) ? Theme.actionText : Theme.text2)
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, 9).padding(.vertical, 4)
+                    .background(
+                        (working || waiting)
+                            ? Theme.panel.opacity(colorScheme == .dark ? 0.88 : 0.92)
+                            : Theme.panel.opacity(colorScheme == .dark ? 0.45 : 0.6),
+                        in: Capsule()
+                    )
+                    .frame(minHeight: 28, alignment: .leading)
+                    .padding(.trailing, 42)
+
+                    AgentFace(agent: a, size: 64, working: working)
+                        .padding(.top, 10)
+                    Text(a.name).font(.display(22, .black)).foregroundStyle(Theme.text).lineLimit(1).minimumScaleFactor(0.8).padding(.top, 12)
+                    Text(a.role).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.agentText(a.color, custom: a.customColor)).lineLimit(2)
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, minHeight: 204, alignment: .topLeading)
+                .background(Theme.agentSoft(a.color, custom: a.customColor), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 28, style: .continuous)
+                        .strokeBorder(agentColor.opacity(colorScheme == .dark ? 0.25 : 0.14), lineWidth: 1)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(a.name), \(a.role), \(presence.line)")
+
+            Button {
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                openSpeak(agentId: a.id)
+            } label: {
+                Image(systemName: "mic.fill")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 36, height: 36)
+                    .background(Theme.action, in: Circle())
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 10)
+            .padding(.trailing, 10)
+            .accessibilityLabel(String(localized: "Falar com \(a.name)"))
+            .accessibilityHint(String(localized: "Abre o comando por voz para \(a.name)"))
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, minHeight: 196, alignment: .topLeading)
-        .background(Theme.agentSoft(a.color, custom: a.customColor), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .accessibilityElement(children: .combine)
     }
 
     /// A new one, made with the Tuca.
