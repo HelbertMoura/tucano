@@ -4,28 +4,56 @@ What changed in each version of Tucano. The format follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
+## [0.9.7] - 2027-01-02
+
 > **Em português:**
-> - **Novo:** Tucano na tela. Aperte Ctrl+Espaço no Mac, ou Ctrl+Shift+Espaço no Windows e no Linux, em qualquer programa, e clique no que você quer perguntar ou arraste para selecionar uma área. Um agente responde ali do lado, escreve no campo que você clicou e a conversa fica na DM dele. Em Configurações › Geral você muda o atalho ou desliga. No Linux com Wayland, em vez de clicar, você seleciona uma área na foto da tela.
+> - **Novo:** Tucano na tela. Aperte Ctrl+Espaço no Mac, ou Ctrl+Shift+Espaço no Windows e no Linux, em qualquer programa, e clique no que você quer perguntar ou arraste para selecionar uma área. Um agente responde ali do lado, escreve no campo que você clicou e a conversa fica na DM dele. Em Configurações › Geral você muda o atalho ou desliga. No Linux com Wayland, em vez de clicar, você seleciona uma área na foto da tela. Conte pra gente o que não funcionar nos seus programas, principalmente no Windows e no Linux.
 > - **Novo:** os agentes ganham **voz**, com o ElevenLabs e a sua chave (Conectores › Vozes). Você escolhe entre milhares de vozes em português, ou uma que clonou, e ouve antes. No WhatsApp, quem manda áudio recebe áudio de volta, e a aprovação mostra o texto antes.
 > - **Novo (experimental):** **ligações** num número de WhatsApp conectado por QR code. O agente atende quem liga, depois de tocar uns segundos no seu celular, e pode ligar para um contato com a sua aprovação. Quando desliga, o que foi dito fica na conversa e ele faz o que foi combinado. Quem decide as respostas na ligação você escolhe: Gemini, Claude ou GPT, já incluídos no ElevenLabs. Vem desligado.
+> - **Melhorado:** ao voltar para uma conversa, ela abre onde você parou, com a thread que estava aberta. O botão de ir para o fim diz quantas mensagens chegaram.
 > - **Melhorado:** o texto que você digitou e não enviou agora continua no campo depois de fechar ou recarregar o Tucano. Imagens e arquivos anexados ainda precisam ser anexados de novo.
+> - **Melhorado:** o esforço do agente (Baixo, Alto, Muito alto) agora vale também nos modelos por Endpoint. Um agente que já estava em Alto pensa mais e pode gastar mais do que antes.
+> - **Melhorado:** a busca de mensagens em português ficou até duas vezes e meia mais rápida, e o Tucano abre com menos coisa para baixar.
 > - **Melhorado:** quando você pede um formato exato (só uma letra, um número, um JSON), o agente é orientado a mandar só isso.
-> - **Corrigido:** um agente com um modelo Gemini ligado por Endpoint não falha mais com o erro 400 ao usar uma ferramenta.
+> - **Corrigido:** um CSV salvo pelo Excel em português abre com as colunas e os acentos certos, também para os agentes.
+> - **Corrigido:** um agente com instruções muito longas volta a responder no Claude Code, principalmente no Windows.
+> - **Corrigido:** o Gemini por Endpoint não falha mais depois da primeira ferramenta.
+> - **Corrigido:** com uma janela aberta, as teclas não mexem mais na página de trás. E, ao fechar uma thread, o que você digita continua indo para a conversa.
+> - **Corrigido:** fotos que a internet perdeu e a Wiki que não carregou voltam, ou mostram Tentar de novo.
+> - **Corrigido:** o computador do agente liga em servidores com um processador só.
 
 ### Added
 
-- **Tucano on screen.** Press Ctrl+Space on a Mac, or Ctrl+Shift+Space on Windows and Linux, in any app: what is under the pointer lights up, and a click on it, or an area you drag over, is what you ask about. An agent answers in a balloon right beside it, can put a text in the field you clicked (with an undo), and the conversation stays in its DM. It sends a picture of the window or of the area and the text on screen only when you ask. Settings › General changes the shortcut or turns it off. On a Mac it asks for Accessibility and Screen Recording; on Linux with Wayland, where no app sees a click outside its own windows, you select an area on a picture of the screen. New on Windows and Linux: tell us what doesn't work in your apps.
-- **A voice for each agent.** Connectors › Voices takes an ElevenLabs key, kept encrypted, and each agent picks a voice, which can be heard first: from ElevenLabs' library, in the workspace's language, or from the account, cloned ones included. On WhatsApp an agent with a voice answers audio with audio. A message that waits for an approval shows its text, and the audio is made only after the yes.
-- **Calls on WhatsApp (experimental).** On a number linked by QR code, the agent that answers a conversation can take its calls, after the phone rings for a few seconds, and ask to call someone, which is always an approval. During a call it talks and takes notes, and sends or changes nothing; afterwards what was said is in its conversation and it does what was agreed, with the usual approvals. What decides the answers during a call is a choice in Connectors › Voices (Gemini, Claude or GPT), run and billed by ElevenLabs with no other key. There are limits per call and per day, and the wiki stays out of calls unless it is turned on. Both are off by default, and a number with calls off runs exactly as before.
+- **Tucano on screen.** Press Ctrl+Space on a Mac, or Ctrl+Shift+Space on Windows and Linux, in any app: what is under the pointer lights up, and a click on it, or an area you drag over, is what you ask about. An agent answers in a balloon right beside it, can put a text in the field you clicked (with an undo), and the conversation stays in its DM. It sends a picture of the window or of the area and the text on screen only when you ask. Settings › General changes the shortcut or turns it off. On a Mac it asks for Accessibility and Screen Recording; on Linux it asks to turn on the system's accessibility, and with Wayland, where no app sees a click outside its own windows, you select an area on a picture of the screen. New on Windows and Linux: tell us what doesn't work in your apps. (#1313, #1334)
+- **A voice for each agent.** Connectors › Voices takes an ElevenLabs key, kept encrypted, and each agent picks a voice, which can be heard first: from ElevenLabs' library, in the workspace's language, or from the account, cloned ones included. On WhatsApp an agent with a voice answers audio with audio. A message that waits for an approval shows its text, and the audio is made only after the yes. (#1332)
+- **Calls on WhatsApp (experimental).** On a number linked by QR code, the agent that answers a conversation can take its calls, after the phone rings for a few seconds, and ask to call someone, which is always an approval. During a call it talks and takes notes, and sends or changes nothing; afterwards what was said is in its conversation and it does what was agreed, with the usual approvals. What decides the answers during a call is a choice in Connectors › Voices (Gemini, Claude or GPT), run and billed by ElevenLabs with no other key. There are limits per call and per day, and the wiki stays out of calls unless it is turned on. Both are off by default, and a number with calls off runs exactly as before. (#1332)
+- **Skills from `~/.agents/skills`.** Knowledge › Skills › Find existing skills looks there too, besides Claude Code's and Codex's folders. Thanks to Ronilson Alves. (#1261)
 
 ### Changed
 
-- **Unsent text survives closing the app.** What you typed in a conversation or thread and didn't send is kept on your computer and is back in the field after a restart or a reload. Attached pictures and files still have to be added again.
-- **An exact format asked for comes first.** Agents are told to send just the letter, the number or the JSON you asked for, with no sentence around it.
+- **Coming back to a conversation, it is where you left it.** Its scroll and the thread that was open are kept, and the button to the end says how many messages arrived below. Thanks to Claudio Júnior, and to Gian Moraes, who reported it. (#1290)
+- **Unsent text survives closing the app.** What you typed in a conversation or thread and didn't send is kept on your computer and is back in the field after a restart or a reload. Attached pictures and files still have to be added again. Thanks to João Gabriel Dourado Cervo. (#1158)
+- **The agent's effort reaches an Endpoint model.** Low, High and Extra high are sent as `reasoning_effort`, and a model that refuses one gets the next it takes. An agent already set to High thinks more than before, which can cost more. Thanks to Gustavo Purcena. (#1222)
+- **Searching messages with accents is faster**, up to two and a half times in Portuguese over 20,000 messages. Thanks to João Gabriel Dourado Cervo. (#1155)
+- **Less to load.** The list of what changed in each version is only fetched when there is news to show: the page's main script is 13% smaller. Thanks to Hugo Doria Nunes. (#1144)
+- **An exact format asked for comes first.** Agents are told to send just the letter, the number or the JSON you asked for, with no sentence around it. (#1312)
 
 ### Fixed
 
-- **Gemini on an Endpoint can use tools.** Gemini 3 and later refused the call after a tool with an error 400, because the signature they send with it wasn't sent back.
+- **A CSV as Excel saves it in Portuguese and Turkish.** With semicolons between the columns and the letters of Windows, it opens with its columns and accents right, and agents read it the same way. Thanks to Hugo Doria Nunes. (#1167)
+- **An agent with very long instructions on Claude Code.** They go in a file instead of the command, which Windows and Linux refuse past a size. Thanks to Hugo Doria Nunes. (#1145)
+- **Gemini through an Endpoint after its first tool.** It answered with an error, as the signature it puts on each call was lost. Found in a benchmark by Hugo Doria Nunes. (#1312)
+- **Keys with a window open** no longer act on the page behind it. Thanks to Hugo Doria Nunes. (#1239)
+- **Typing right after a thread or a panel closes** goes to the conversation instead of nowhere. Thanks to Hugo Doria Nunes. (#1251)
+- **A picture the network lost** is asked for again, and says so with Try again when it can't come. Thanks to Hugo Doria Nunes. (#1207)
+- **A wiki that didn't load** says so and lets you try again, instead of staying blank. Thanks to Hugo Doria Nunes. (#1274)
+- **The board's Done column** always shows the tasks that ended last. Thanks to Hugo Doria Nunes. (#1273)
+- **Deleting or archiving asks with the name and replies of now**, not those from when the menu opened. Thanks to Hugo Doria Nunes. (#1205)
+- **Lists that ask you to pick a person** send whoever shows as picked, also when someone leaves meanwhile. Thanks to Hugo Doria Nunes. (#1142)
+- **A new channel opened over another's settings** starts empty. Thanks to Hugo Doria Nunes. (#1242)
+- **A routine's choices on a phone** stay inside the form. Thanks to Hugo Doria Nunes. (#1148)
+- **Dictation's Light model**, picked after Recommended, is the one used. Thanks to Gustavo Purcena. (#1217)
+- **An agent's computer on a server with one processor** starts. Thanks to Gian Moraes. (#1219)
 
 ## [0.9.6] - 2027-01-01
 
