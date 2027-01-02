@@ -201,6 +201,10 @@ struct Home: View {
             return
         }
         problem = nil
+        if let speak = VoiceDeepLink.parse(url) {
+            SpeakIntentBridge.shared.deliver(speak)
+            return
+        }
         guard let p = Pairing.parse(url.absoluteString) else {
             problem = Problem(title: String(localized: "Esse não é um link de conexão do Tucano"), text: Help.whereToConnect)
             return

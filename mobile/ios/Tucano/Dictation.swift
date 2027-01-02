@@ -78,6 +78,7 @@ final class Dictation {
         onMeter: (@MainActor (VoiceMeterReading) -> Void)? = nil
     ) {
         if listening { stop(); return }
+        ReplyReader.shared.stop()
         problem = nil
         needsSettings = false
         Task {
@@ -107,6 +108,7 @@ final class Dictation {
         onMeter: (@MainActor (VoiceMeterReading) -> Void)? = nil
     ) {
         guard !listening else { return }
+        ReplyReader.shared.stop()
         guard let recognizer, recognizer.isAvailable else {
             problem = String(localized: "O ditado não está disponível agora. Tente de novo em instantes.")
             return
@@ -211,10 +213,17 @@ final class Dictation {
     static let shared = ReplyReader()
     private let synth = AVSpeechSynthesizer()
     private(set) var current: AVSpeechUtterance?
+    var isReading: Bool { current != nil }
     func read(_ text: String) {
+        let isEnglish = Bundle.main.preferredLocalizations.first?.hasPrefix("en") == true
+        let sanitized = sanitizeSpeechReply(text, isEnglish: isEnglish)
+        guard !sanitized.isEmpty else {
+            stop()
+            return
+        }
         stop()
-        let utterance = AVSpeechUtterance(string: text)
-        utterance.voice = AVSpeechSynthesisVoice(language: Bundle.main.preferredLocalizations.first?.hasPrefix("en") == true ? "en-US" : "pt-BR")
+        let utterance = AVSpeechUtterance(string: sanitized)
+        utterance.voice = AVSpeechSynthesisVoice(language: isEnglish ? "en-US" : "pt-BR")
         current = utterance
         synth.delegate = self
         synth.speak(utterance)
@@ -223,10 +232,16 @@ final class Dictation {
         current = nil
         synth.stopSpeaking(at: .immediate)
     }
-    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+    private nonisolated func clearIfCurrent(_ utterance: AVSpeechUtterance) {
         let id = ObjectIdentifier(utterance)
         Task { @MainActor in
             if let current, ObjectIdentifier(current) == id { self.current = nil }
         }
+    }
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        clearIfCurrent(utterance)
+    }
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        clearIfCurrent(utterance)
     }
 }

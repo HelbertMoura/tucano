@@ -43,6 +43,7 @@ import {
 
 export interface SpeakSheetProps {
   readonly visible?: boolean;
+  readonly launchKey?: number | string;
   readonly agents: readonly Agent[];
   readonly pinnedIds?: readonly string[];
   readonly recentAgentIds?: readonly string[];
@@ -76,6 +77,7 @@ function triggerSendHaptic(): void {
  */
 export function SpeakSheet({
   visible = true,
+  launchKey = 0,
   agents,
   pinnedIds = [],
   recentAgentIds = [],
@@ -93,6 +95,7 @@ export function SpeakSheet({
   const pulse = useRef(new Animated.Value(0)).current;
   const sendingRef = useRef(false);
   const prevVisibleRef = useRef(false);
+  const prevLaunchKeyRef = useRef(launchKey);
   const prevListeningRef = useRef(dictation.listening);
 
   const [state, setState] = useState<VoiceComposerSnapshot>(() =>
@@ -157,10 +160,18 @@ export function SpeakSheet({
 
   useEffect(() => {
     const wasVisible = prevVisibleRef.current;
+    const prevLaunchKey = prevLaunchKeyRef.current;
     prevVisibleRef.current = visible;
-    if (!wasVisible && visible) {
+    prevLaunchKeyRef.current = launchKey;
+    const opened = !wasVisible && visible;
+    const relaunchedWhileOpen = wasVisible && visible && prevLaunchKey !== launchKey;
+    if (opened || relaunchedWhileOpen) {
       sendingRef.current = false;
       setPickerOpen(false);
+      if (relaunchedWhileOpen && dictation.listening) {
+        prevListeningRef.current = false;
+        dictation.stop();
+      }
       const next = createInitialSpeakState(agents, pinnedIds, recentAgentIds, initialAgentId, initialText);
       setState(next);
       const nextAgent = resolveSelectedAgent(agents, next);
@@ -181,9 +192,9 @@ export function SpeakSheet({
       dictation.stop();
       setPickerOpen(false);
     }
-    // Re-hydrate only on visibility edges.
+    // Re-hydrate on visibility edges and explicit launchKey updates.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible]);
+  }, [visible, launchKey]);
 
   useEffect(() => {
     const wasListening = prevListeningRef.current;

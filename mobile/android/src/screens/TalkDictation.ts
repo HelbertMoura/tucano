@@ -1,6 +1,7 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { AppState, Linking, Platform } from 'react-native';
 import { ExpoSpeechRecognitionModule } from 'expo-speech-recognition';
+import { stopReading } from '../app/ReadAloud';
 import { L10n, t } from '../ui/L10n';
 
 /** Where a problem gets fixed: the app's page in Settings (a permission), or the voice input's. */
@@ -81,6 +82,7 @@ export class Dictation {
 
   toggle(text: (said: string) => void, options?: { contextualStrings?: string[] }): void {
     if (this._listening) { this.stop(); return; }
+    stopReading();
     this._problem = null;
     this._settings = null;
     this.changed();
@@ -111,6 +113,7 @@ export class Dictation {
 
   private start(text: (said: string) => void, contextualStrings: string[] = []): void {
     if (this._listening) return;
+    stopReading();
     let available = false;
     try {
       available = ExpoSpeechRecognitionModule.isRecognitionAvailable();

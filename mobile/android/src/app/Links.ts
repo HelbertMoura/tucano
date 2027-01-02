@@ -1,11 +1,13 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Linking from 'expo-linking';
 import { useSyncExternalStore } from 'react';
+import { VoiceDeepLink } from '../core/VoiceDeepLink';
 
 export type Appearance = 'system' | 'light' | 'dark' | 'oled';
 
 const listeners = new Set<() => void>();
 let arrived: string | null = null;
+let speakLink: VoiceDeepLink | null = null;
 let appearance: Appearance = 'system';
 
 function changed(): void {
@@ -22,6 +24,26 @@ export const Links = {
     if (url === arrived) return;
     arrived = url;
     changed();
+  },
+
+  /** A parsed `tucano://speak` deep link waiting for `RootView` to prefill `SpeakSheet`. */
+  get speakLink(): VoiceDeepLink | null {
+    return speakLink;
+  },
+  set speakLink(link: VoiceDeepLink | null) {
+    if (link === speakLink || (link != null && link.equals(speakLink))) return;
+    speakLink = link;
+    changed();
+  },
+  requestSpeak(link: VoiceDeepLink): void {
+    Links.speakLink = link.sanitized;
+  },
+  consumeSpeakLink(): VoiceDeepLink | null {
+    const next = speakLink;
+    if (next === null) return null;
+    speakLink = null;
+    changed();
+    return next;
   },
 
   /** Development only: a pairing link given at launch, paired without asking (Home). */
@@ -74,6 +96,11 @@ const APPEARANCE = 'appearance';
 
 function take(url: string): void {
   if (__DEV__ && debugFromLink(url)) return;
+  const speak = VoiceDeepLink.parse(url);
+  if (speak != null) {
+    Links.requestSpeak(speak);
+    return;
+  }
   Links.arrived = url;
 }
 
@@ -107,6 +134,11 @@ function debugFromEnv(): void {
 /** The link that arrived, re-rendering when another does (Compose's read of Links.arrived). */
 export function useArrived(): string | null {
   return useSyncExternalStore(Links.subscribe, () => arrived);
+}
+
+/** A pending `tucano://speak` deep link, re-rendering when one arrives or is consumed. */
+export function useSpeakLink(): VoiceDeepLink | null {
+  return useSyncExternalStore(Links.subscribe, () => speakLink);
 }
 
 /** This phone's look, re-rendering when it changes (Compose's read of Links.appearance). */

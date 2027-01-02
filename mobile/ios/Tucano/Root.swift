@@ -14,6 +14,7 @@ struct RootView: View {
     @State private var openFromToday: String?
     @State private var askName = false
     @State private var askedName = false // once per opening: "Agora não" means later
+    @State private var speakLauncher = SpeakLauncher()
     @Environment(\.scenePhase) private var scene
     @AppStorage("appearance") private var appearance = "system" // this phone's, not the Tucano's: system, light, dark, oled
     @AppStorage private var aiConsent: Bool // this person said yes to what goes to the AI providers, for this Tucano
@@ -89,6 +90,13 @@ struct RootView: View {
         if let k = paths[i].lastIndex(of: r) { paths[i].removeSubrange((k + 1)...) } else { paths[i].append(r) }
     }
 
+    private func consumePendingSpeakLink() {
+        guard store.phase == .live else { return }
+        guard let link = SpeakIntentBridge.shared.consume() else { return }
+        let agent = resolveVoiceAgent(link.agent, in: store.team)
+        speakLauncher.open(agentId: agent?.id, text: link.text)
+    }
+
     private var tabs: some View {
         // The four places, each its own navigation, all kept alive (where you were stays) and only
         // the current one shown. Not a TabView: on iOS 26 its hidden bar still takes the touches
@@ -101,6 +109,9 @@ struct RootView: View {
         }
         .tint(Theme.accent)
         .environment(store)
+        .environment(\.openSpeak, OpenSpeakAction { [speakLauncher] agentId, text in
+            speakLauncher.open(agentId: agentId, text: text)
+        })
         .background { GeometryReader { g in Color.clear.onAppear { bottomSafe = g.safeAreaInsets.bottom }.onChange(of: g.safeAreaInsets.bottom) { bottomSafe = $1 } }.ignoresSafeArea(.keyboard) }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboard = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboard = false }
@@ -119,10 +130,15 @@ struct RootView: View {
         .sheet(isPresented: $askName) { NameSheet().environment(store) } // presented outside the tabs, where the store is set
         // A tapped notification of this Tucano: its conversation opens (once the team is in).
         .task(id: PushCenter.shared.opening.map { "\($0.server)|\($0.conversation ?? "")" }) { openTapped() }
+        .task { consumePendingSpeakLink() }
+        .onReceive(NotificationCenter.default.publisher(for: .tucanoVoiceDeepLink)) { _ in
+            consumePendingSpeakLink()
+        }
         .onChange(of: store.phase, initial: true) {
             if store.phase == .live {
                 PushCenter.shared.liveServer = server.id.uuidString
                 openTapped()
+                consumePendingSpeakLink()
             } else if PushCenter.shared.liveServer == server.id.uuidString {
                 PushCenter.shared.liveServer = nil
             }
@@ -188,6 +204,47 @@ struct RootView: View {
             }
         }
         .sheet(item: Binding(get: { store.page }, set: { store.page = $0 })) { url in ServerPage(url: url).environment(store) }
+        .fullScreenCover(isPresented: Binding(get: { speakLauncher.isPresented }, set: { speakLauncher.isPresented = $0 })) {
+            if let launch = speakLauncher.launch {
+                let voiceContext = deriveVoiceContext(
+                    chatPins: store.chatPins,
+                    recentConversations: store.recentConversations,
+                    team: store.team
+                )
+                SpeakSheet(
+                    agents: store.team,
+                    pinnedIds: voiceContext.pinnedIds,
+                    recentAgentIds: voiceContext.recentAgentIds,
+                    initialAgentId: launch.agentId,
+                    initialText: launch.text,
+                    onSuggestRecipient: { text, roster in
+                        suggestVoiceRecipient(text, agents: roster, context: voiceContext.routingContext)
+                    },
+                    onSend: { agent, text in
+                        guard let id = await store.dm(with: agent) else { return false }
+                        let ok = await store.send(text, to: id)
+                        if ok {
+                            speakLauncher.clearPendingDraft(for: agent.id)
+                            speakLauncher.close()
+                            store.go(.chat(id))
+                        }
+                        return ok
+                    },
+                    onCancel: { agent, draftText in
+                        if let agent, let draftText, !draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            if let existingDm = store.conversations.first(where: { !$0.isChannel && $0.name == agent.id }) {
+                                store.keepDraft(draftText, existingDm.id)
+                                speakLauncher.clearPendingDraft(for: agent.id)
+                            } else {
+                                speakLauncher.savePendingDraft(draftText, for: agent.id)
+                            }
+                        }
+                        speakLauncher.close()
+                    }
+                )
+                .id(launch.id)
+            }
+        }
         // Above everything, sheets included: a banner in a window of its own (Overlay.swift).
         .background { ProblemWindow(store: store) }
         .onChange(of: appearance, initial: true) { _, value in Theme.appearance.oled = value == "oled" }

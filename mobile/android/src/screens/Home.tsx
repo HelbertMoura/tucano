@@ -26,6 +26,7 @@ import { RootView } from '../app/Root'
 import { redeemErrorWords, useServers, type Server, type Servers } from '../app/Servers'
 import { Agent } from '../core/Models'
 import { Pairing } from '../core/Pairing'
+import { VoiceDeepLink } from '../core/VoiceDeepLink'
 import { AgentFace } from '../ui/Components'
 import { BigButton, Headline, Icon, IconTile, Icons, QuietButton, SoftButton, type IconName } from '../ui/Design'
 import { t } from '../ui/L10n'
@@ -147,6 +148,11 @@ export function Home({ servers }: { servers: Servers }) {
       return
     }
     setProblem(null)
+    const speak = VoiceDeepLink.parse(url)
+    if (speak != null) {
+      Links.requestSpeak(speak)
+      return
+    }
     const p = Pairing.parse(url)
     if (p == null) {
       setProblem(HomeProblem(Help.whereToConnect, t('Esse não é um link de conexão do Tucano')))
